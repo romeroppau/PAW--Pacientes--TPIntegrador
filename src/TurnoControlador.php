@@ -164,8 +164,10 @@ class TurnoControlador
             return;
         }
 
-        // Al cliente no se le avisa que canceló (lo hizo él); a la veterinaria, por la campana (1.6).
-        Response::json(['turno' => $repositorio->detalle($id)]);
+        // Al cliente no se le avisa que canceló (lo hizo él); a la veterinaria, por la campana.
+        $turno = $repositorio->detalle($id);
+        AvisosTurno::enviar(AvisosTurno::canceladoPorCliente($turno));
+        Response::json(['turno' => $turno]);
     }
 
     // Hasta cuántas horas antes cancela el cliente (Configuración → Turnos; catálogo en Backend).
@@ -268,7 +270,8 @@ class TurnoControlador
         // Aviso al dueño por la campana y por WhatsApp (25/11). El del chequeo de adopción no: lo
         // manda Adopciones al adoptante y a la rescatista cuando se asigna (27/11).
         if (!AvisosTurno::esChequeo($turno)) {
-            AvisosTurno::enviar(AvisosTurno::asignado($turno));
+            // Si lo pidió el cliente, además a la veterinaria por la campana (devolución del 29/11).
+            AvisosTurno::enviar([...AvisosTurno::asignado($turno), ...($esCliente ? AvisosTurno::pedidoPorCliente($turno) : [])]);
         }
 
         Response::json(['turno' => $turno], 201);
