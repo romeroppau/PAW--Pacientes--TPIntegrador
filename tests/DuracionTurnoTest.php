@@ -56,4 +56,35 @@ class DuracionTurnoTest extends TestCase
         // Fuera de toda franja: eso lo responde ValidadorTurno.
         $this->assertNull(DuracionTurno::errorDeCierre('14:00', 20, $franjas));
     }
+
+    // Horarios libres (1.3): cada 15 minutos y cuando termina cada turno, si el turno entero entra.
+    public function testUnHuecoDeUnTurnoCanceladoSeOfreceAunqueNoCaigaEnLos15Minutos(): void
+    {
+        $franjas = [['apertura' => '13:00', 'cierre' => '14:00']];
+        // Consultas a las 13:00 y a las 13:40; la de las 13:20 se canceló: libre de 13:20 a 13:40.
+        $ocupados = [['hora' => '13:00', 'minutos' => 20], ['hora' => '13:40', 'minutos' => 20]];
+
+        $this->assertSame(['13:20'], DuracionTurno::horariosLibres($franjas, $ocupados, 20));
+        // Una vacuna (15 minutos) también entra a las 13:20; a las 13:15 o 13:30 no.
+        $this->assertSame(['13:20'], DuracionTurno::horariosLibres($franjas, $ocupados, 15));
+        // Una castración (60 minutos) no entra en ese hueco.
+        $this->assertSame([], DuracionTurno::horariosLibres($franjas, $ocupados, 60));
+    }
+
+    public function testSinTurnosSeOfreceCada15MinutosHastaQueYaNoEntra(): void
+    {
+        $franjas = [['apertura' => '09:00', 'cierre' => '10:00'], ['apertura' => '16:00', 'cierre' => '16:30']];
+
+        $this->assertSame(['09:00', '09:15', '09:30', '09:45', '16:00', '16:15'], DuracionTurno::horariosLibres($franjas, [], 15));
+        $this->assertSame(['09:00', '09:15', '09:30', '16:00'], DuracionTurno::horariosLibres($franjas, [], 30));
+        $this->assertSame(['09:00'], DuracionTurno::horariosLibres($franjas, [], 60));
+    }
+
+    public function testHoySoloDesdeLaPrimeraHoraPosible(): void
+    {
+        $franjas = [['apertura' => '09:00', 'cierre' => '11:00']];
+
+        $this->assertSame(['10:15', '10:30', '10:45'], DuracionTurno::horariosLibres($franjas, [], 15, '10:05'));
+        $this->assertSame([], DuracionTurno::horariosLibres($franjas, [], 15, '24:00'));
+    }
 }

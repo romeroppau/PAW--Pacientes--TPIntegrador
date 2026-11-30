@@ -217,6 +217,36 @@ class TurnoRepositorio
 
     // ---------- Duración y superposición (DECISIONES.md, sección 1) ----------
 
+    // Los ids de las veterinarias (las que atienden turnos).
+    public function veterinarias(): array
+    {
+        return array_map('intval', $this->db->query("SELECT id FROM usuario WHERE rol = 'VETERINARIO' ORDER BY id")->fetchAll(PDO::FETCH_COLUMN));
+    }
+
+    // Lo que ocupa cada turno (no cancelado) entre dos fechas, por veterinaria y por día:
+    // [veterinarioId][fecha] => [['hora' => '13:00', 'minutos' => 20], ...]. Para los horarios libres.
+    public function ocupados(string $desde, string $hasta): array
+    {
+        $sentencia = $this->db->prepare(
+            "SELECT id, veterinario_id, fecha, TIME_FORMAT(hora, '%H:%i') AS hora, motivo FROM turno
+             WHERE fecha BETWEEN ? AND ? AND estado <> 'CANCELADO'"
+        );
+        $sentencia->execute([$desde, $hasta]);
+        $filas = $sentencia->fetchAll();
+        $motivos = MotivosTurno::deTurnos($this->db, array_column($filas, 'motivo', 'id'));
+        $duraciones = DuracionTurno::porMotivo();
+
+        $ocupados = [];
+        foreach ($filas as $f) {
+            $ocupados[(int) $f['veterinario_id']][$f['fecha']][] = [
+                'hora' => $f['hora'],
+                'minutos' => DuracionTurno::minutos(array_column($motivos[(int) $f['id']], 'motivo'), $duraciones),
+            ];
+        }
+
+        return $ocupados;
+    }
+
     // null si el turno entra, o el código del problema con su texto en $this->conflicto.
     private function revisarLugar(int $veterinarioId, string $fecha, string $hora, int $minutos, array $franjas, ?int $excepto): ?string
     {

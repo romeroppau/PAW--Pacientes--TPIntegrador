@@ -6,6 +6,9 @@ class TurnoControlador
 {
     private const TURNO_NO_ENCONTRADO = 'Turno no encontrado';
     private const DIAS_HACIA_ATRAS_CLIENTE = 30;
+    // El cliente saca su turno con 1 hora de anticipación como mínimo y hasta 60 días adelante (DECISIONES.md, 1).
+    public const MINUTOS_ANTICIPACION_CLIENTE = 60;
+    public const DIAS_ADELANTE_CLIENTE = 60;
 
     // GET /api/pacientes/horario — público (sin sesión). El horario de atención que configuró la
     // veterinaria: {"apertura": "09:00", "cierre": "19:00", "franjas": [{"apertura": "09:00",
@@ -39,6 +42,92 @@ class TurnoControlador
         }
 
         Response::json(['fecha' => $fecha, 'turnos' => $repositorio->agenda($fecha)]);
+    }
+
+    // GET /api/pacientes/turnos/disponibles?desde=AAAA-MM-DD&dias=7&motivos=VACUNACION,CONTROL
+    // Cliente o veterinaria: los horarios libres para un turno de esos motivos (DECISIONES.md, sección 1),
+    // día por día, solo los días con algún horario. Dura la suma de los motivos (una vacuna por cada
+    // VACUNACION). El cliente, desde 1 hora después de ahora y hasta 60 días adelante; la veterinaria, desde
+    // ahora y hasta un año. Un horario está libre si alguna veterinaria lo tiene libre. Para seguir, pedir
+    // desde=siguiente (null cuando ya no hay más días).
+    public static function disponibles(): void
+    {
+        $sesion = Auth::requerirRol(['CLIENTE', 'VETERINARIO']);
+        $consulta = Request::query();
+        $hoy = date('Y-m-d');
+        $esCliente = $sesion['rol'] === 'CLIENTE';
+        $ultimo = (new DateTimeImmutable($hoy))->modify($esCliente ? '+' . self::DIAS_ADELANTE_CLIENTE . ' days' : '+1 year')->format('Y-m-d');
+
+        $errores = [];
+        $desde = $consulta['desde'] ?? $hoy;
+        if (ValidadorFiltros::validarFecha($desde) !== []) {
+            $errores['desde'] = 'La fecha no es válida';
+        } elseif ($desde < $hoy || $desde > $ultimo) {
+            $errores['desde'] = 'La fecha tiene que ser de hoy al ' . date('d/m/Y', strtotime($ultimo));
+        }
+        $dias = filter_var($consulta['dias'] ?? '7', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 31]]);
+        if ($dias === false) {
+            $errores['dias'] = 'Los días tienen que ser un número de 1 a 31';
+        }
+        $motivos = array_values(array_filter(explode(',', (string) ($consulta['motivos'] ?? ''))));
+        if ($motivos === [] || count($motivos) > ValidadorTurno::MAXIMO_MOTIVOS
+            || array_diff($motivos, ValidadorTurno::MOTIVOS) !== []) {
+            $errores['motivos'] = 'Elegí los motivos del turno';
+        }
+        if ($errores !== []) {
+            Response::error('Revisá los datos', 400, $errores);
+            return;
+        }
+
+        $hasta = min($ultimo, (new DateTimeImmutable($desde))->modify('+' . ($dias - 1) . ' days')->format('Y-m-d'));
+        $minutos = DuracionTurno::minutos($motivos);
+        $franjas = self::franjas();
+        $repositorio = self::repositorio();
+        $ocupados = $repositorio->ocupados($desde, $hasta);
+        $veterinarias = $repositorio->veterinarias();
+        // Hoy: desde ahora (la veterinaria) o desde 1 hora después (el cliente), redondeado al minuto.
+        $primeraHoy = date('H:i', time() + ($esCliente ? self::MINUTOS_ANTICIPACION_CLIENTE * 60 : 0));
+        if ($primeraHoy < date('H:i')) {
+            $primeraHoy = '24:00';   // pasada la medianoche: hoy ya no queda nada
+        }
+
+        $resultado = [];
+        $precios = [];
+        for ($fecha = $desde; $fecha <= $hasta; $fecha = (new DateTimeImmutable($fecha))->modify('+1 day')->format('Y-m-d')) {
+            $libres = [];
+            foreach ($veterinarias as $vet) {
+                foreach (DuracionTurno::horariosLibres($franjas, $ocupados[$vet][$fecha] ?? [], $minutos, $fecha === $hoy ? $primeraHoy : null) as $hora) {
+                    $libres[$hora] = true;
+                }
+            }
+            if ($libres === []) {
+                continue;
+            }
+            $horas = array_keys($libres);
+            sort($horas);
+            $resultado[] = ['fecha' => $fecha, 'horarios' => array_map(function (string $hora) use ($fecha, &$precios): array {
+                // El precio, con la promoción de su franja (una consulta por franja y día, no por horario).
+                $franja = PrecioTurno::franjaDe($fecha, $hora);
+                $clave = $fecha . $franja['franja'];
+                $precios[$clave] ??= self::precioPara($fecha, $hora);
+                $p = $precios[$clave];
+
+                return ['hora' => $hora, 'precio' => [
+                    'base' => (float) $p['precio_consulta'],
+                    'descuento' => $p['descuento'] === null ? null : (int) $p['descuento'],
+                    'final' => PrecioTurno::conDescuento((float) $p['precio_consulta'], $p['descuento'] === null ? null : (int) $p['descuento']),
+                ]];
+            }, $horas)];
+        }
+
+        $siguiente = (new DateTimeImmutable($hasta))->modify('+1 day')->format('Y-m-d');
+        Response::json([
+            'duracion' => $minutos,
+            'desde' => $desde,
+            'hasta' => $hasta,
+            'siguiente' => $siguiente <= $ultimo ? $siguiente : null,
+            'dias' => $resultado,
+        ]);
     }
 
     // POST /api/pacientes/turnos/{id}/cancelar
