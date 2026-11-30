@@ -45,7 +45,7 @@ El `id` de cada ítem es el que se usa para quitarlo.
 `POST /api/pacientes/turnos/{id}/atencion` — Veterinario. Sin cuerpo.
 - 201: `{"consulta": { ... }}`
 - 404: el turno no existe.
-- 409: el turno no está `PROGRAMADO` o ya tiene consulta.
+- 409: el turno no está `PROGRAMADO`, ya tiene consulta o no es de hoy (`"Solo se atienden los turnos de hoy"`).
 
 ## Ver consulta
 `GET /api/pacientes/consultas/{id}` — Veterinario.

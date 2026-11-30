@@ -108,4 +108,24 @@ class ValidadorConsultaTest extends TestCase
         $consulta['insumos'][] = ['insumo_id' => 106, 'aplicacion' => 'ANTIRRABICA'];
         $this->assertSame([], ValidadorConsulta::validarParaFinalizar($consulta));
     }
+
+    public function testIniciarAtencionSoloPermiteTurnosProgramadosDeHoy(): void
+    {
+        $this->assertNull(ValidadorConsulta::validarInicioAtencion(
+            ['estado' => 'PROGRAMADO', 'fecha' => '2026-11-30'],
+            '2026-11-30'
+        ));
+        $this->assertSame(
+            'Solo se atienden los turnos de hoy',
+            ValidadorConsulta::validarInicioAtencion(['estado' => 'PROGRAMADO', 'fecha' => '2026-12-01'], '2026-11-30')
+        );
+        $this->assertSame(
+            'Solo se atienden los turnos de hoy',
+            ValidadorConsulta::validarInicioAtencion(['estado' => 'PROGRAMADO', 'fecha' => '2026-11-29'], '2026-11-30')
+        );
+        $this->assertSame(
+            'El turno no está programado o ya tiene una consulta',
+            ValidadorConsulta::validarInicioAtencion(['estado' => 'ATENDIDO', 'fecha' => '2026-11-30'], '2026-11-30')
+        );
+    }
 }
