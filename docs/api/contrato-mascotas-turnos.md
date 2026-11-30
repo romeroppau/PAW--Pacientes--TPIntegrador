@@ -4,6 +4,8 @@ Autor: rol 3 (Valentino). Prefijo de todas las rutas: `/api/pacientes`.
 
 Etapa 1 (lo que necesita la consulta): la agenda, el cambio de estado de los turnos y la lectura de
 mascotas. Etapa 3: el alta de turnos (veterinario) y el alta, la edición y la baja de mascotas (cliente).
+Devolución del 29/11 (DECISIONES.md del Gateway, secciones 1 y 2): el cliente pide y cancela su turno, los
+horarios disponibles según la duración de los motivos, los días que se atiende y las urgencias.
 
 ## Reglas generales
 - Sin sesión: 401. Con una sesión de otro rol: 403.
@@ -25,6 +27,8 @@ mascotas. Etapa 3: el alta de turnos (veterinario) y el alta, la edición y la b
 - `PROGRAMADO` → `EN_ATENCION` → `ATENDIDO`, en la consulta (rol 4, `contrato-consultas.md`).
 - Solo se cancela o se marca ausente un turno `PROGRAMADO`. Un turno cancelado libera su horario: el
   veterinario puede cargar otro a la misma hora.
+- Todo turno nuevo empieza `PROGRAMADO`, lo cargue la veterinaria o lo pida el cliente. La única
+  excepción es la urgencia: nace `EN_ATENCION`, con su consulta ya iniciada (ver "Urgencias").
 
 ## Forma del turno
 
@@ -55,10 +59,19 @@ mascotas. Etapa 3: el alta de turnos (veterinario) y el alta, la edición y la b
 - 200: `{"turnos": [ ... ]}`
 
 ## Cancelar un turno
-`POST /api/pacientes/turnos/{id}/cancelar` — Veterinario. Sin cuerpo.
+`POST /api/pacientes/turnos/{id}/cancelar` — Veterinario o cliente (29/11). Sin cuerpo.
 - 200: `{"turno": { ... }}` con el estado `CANCELADO`.
-- 404: el turno no existe.
+- 404: el turno no existe (o, para el cliente, no es de una mascota suya).
 - 409: el turno no está `PROGRAMADO`.
+
+**El cliente** cancela solo los turnos de sus mascotas, y además:
+- hasta `horas_cancelar_turno` horas antes (Configuración, por defecto 3; de 0 a 72). Más tarde, 409:
+  `"Falta menos de 3 horas para el turno: para cancelarlo, avisale a la veterinaria por WhatsApp"` (con 0
+  horas: `"El turno ya empezó: avisale a la veterinaria por WhatsApp"`);
+- nunca el chequeo de adopción: 409 `"El chequeo de adopción lo cancela la veterinaria: escribile por WhatsApp"`.
+
+Al cliente no se le avisa (canceló él); a la veterinaria del turno le llega un aviso por la campana
+(ver "Avisos de turnos").
 
 ## Marcar ausente
 `POST /api/pacientes/turnos/{id}/ausente` — Veterinario. Sin cuerpo.
@@ -96,9 +109,45 @@ mascotas. Etapa 3: el alta de turnos (veterinario) y el alta, la edición y la b
 - 200: la imagen, con su `Content-Type` (`image/png`, `image/jpeg` o `image/webp`) y `X-Content-Type-Options: nosniff`.
 - 404 (JSON): la mascota no existe, es de otro cliente o no tiene foto.
 
+## Cuánto dura un turno (29/11)
+Cada motivo dura lo que dice Configuración (`duracion_<motivo>`, de 5 a 240 minutos; ver
+`docs/api/contrato.md` de Backend). Por defecto: consulta, control y chequeo de adopción 20; vacunación y
+desparasitación 15; castración 60; cirugía 90; urgencia 30. **Un turno dura la suma de sus motivos** (dos
+vacunas son dos motivos de vacunación: cuentan dos veces). Lo calcula `src/DuracionTurno.php`.
+- Dos turnos de la misma veterinaria **no se superponen** (los cancelados no cuentan). Uno que termina justo
+  cuando empieza otro no lo pisa.
+- Un turno **termina antes del cierre de la franja** donde empieza.
+- Cambiar una duración vale para los turnos nuevos: los ya cargados ocupan lo que duran sus motivos hoy.
+- El alta y la reprogramación revisan el lugar y guardan bajo un bloqueo por veterinaria
+  (`GET_LOCK`): dos pedidos al mismo tiempo no cargan dos turnos que se pisan.
+
+## Horarios disponibles (29/11)
+`GET /api/pacientes/turnos/disponibles?desde=2026-12-03&dias=7&motivos=VACUNACION,CONTROL` — Cliente o
+veterinario. Los horarios donde entra un turno con esos motivos.
+- `desde`: el primer día (por defecto, hoy). De hoy hasta 60 días adelante para el cliente, un año para la
+  veterinaria.
+- `dias`: cuántos días mirar, de 1 a 31 (por defecto 7). La pantalla del cliente pide `dias=1` para el día
+  que eligió en el calendario, y de a 7 para «Ver los turnos más próximos».
+- `motivos`: los códigos separados por coma, de 1 a 8, repetidos si hay dos vacunas.
+
+Se ofrece cada 15 minutos desde la apertura de cada franja y, además, la hora en que termina cada turno (ahí
+suele empezar un hueco). Un horario aparece si el turno entero entra antes del cierre de su franja y no pisa
+otro turno **en alguna** de las veterinarias. Hoy, desde ahora (la veterinaria) o desde 1 hora después (el
+cliente). Los días que no se atiende y los días sin lugar no aparecen.
+- 200:
+```json
+{ "duracion": 35, "desde": "2026-12-03", "hasta": "2026-12-09", "siguiente": "2026-12-10",
+  "dias": [ { "fecha": "2026-12-03", "horarios": [
+      { "hora": "13:20", "precio": { "base": 15000.00, "descuento": 20, "final": 12000.00 } } ] } ] }
+```
+  `siguiente`: desde dónde pedir los días que siguen (`null` si ya se llegó al límite). `precio`: el de la
+  consulta con la promoción de su franja, como al sacar el turno.
+- 400: `desde`, `dias` o `motivos` inválidos (un error por campo).
+
 ## Cargar un turno (etapa 3)
-`POST /api/pacientes/turnos` — Veterinario. Los turnos se coordinan por WhatsApp y los carga el veterinario;
-el veterinario del turno es el de la sesión.
+`POST /api/pacientes/turnos` — Veterinario o cliente (29/11). La veterinaria carga los turnos desde la
+agenda (el veterinario del turno es el de la sesión); el cliente los pide desde «Pedir turno» (ver
+"El cliente pide su turno", más abajo).
 
 Cuerpo (migración 026, **varios motivos**):
 
@@ -108,8 +157,9 @@ Cuerpo (migración 026, **varios motivos**):
                { "motivo": "VACUNACION", "plan_sanitario_id": 2 },
                { "motivo": "CONTROL" } ] }
 ```
-Cada `motivo`: `CONSULTA`, `VACUNACION`, `DESPARASITACION`, `CASTRACION`, `CIRUGIA`, `CONTROL`, `URGENCIA`
-o `CHEQUEO_ADOPCION`. De 1 a 8 motivos, sin repetir (dos vacunaciones con vacunas distintas sí). Por
+Cada `motivo`: `CONSULTA`, `VACUNACION`, `DESPARASITACION`, `CASTRACION`, `CIRUGIA`, `CONTROL` o
+`CHEQUEO_ADOPCION`. **`URGENCIA` no** (29/11): 400 en `motivos`, `"Una urgencia no se carga como turno: usá
+el botón «Urgencia» de la agenda"` (ver "Urgencias"). De 1 a 8 motivos, sin repetir (dos vacunaciones con vacunas distintas sí). Por
 compatibilidad también se acepta uno suelto: `{"motivo": "CONSULTA"}` (con su `plan_sanitario_id` si es
 del calendario). El turno queda `PROGRAMADO`.
 
@@ -128,9 +178,26 @@ El mensaje de los 409 viene también en `campos.plan_sanitario_id`; los errores 
 "aplicacion"}` o `null`) y `motivo`, el **principal**: el chequeo de adopción si está entre los motivos
 (Adopciones lo busca ahí) y, si no, el primero. Al finalizar la consulta, cada evento queda dado.
 - 201: `{"turno": { ... }}`
-- 400: un error por campo (`mascota_id` no entero; fecha inválida, anterior a hoy o de más de un año adelante; hora que no es `HH:MM`, fuera del horario de atención o, si es para hoy, una hora que ya pasó (27/11: `"Esa hora ya pasó: hoy el turno tiene que ser a las 15:20 o después"`, en hora de Argentina; la hora actual todavía vale); motivo inválido). El horario lo configura la veterinaria (ver "Horario de atención"); si no lo cambió, es de 08:00 a 20:00 y el último turno puede empezar a las 19:59.
+- 400: un error por campo (`mascota_id` no entero; fecha inválida, anterior a hoy o de más de un año adelante,
+  o de un día que no se atiende (29/11: `"Ese día no se atiende: los turnos son de lunes a sábado"`, según
+  Configuración → Días que se atiende); hora que no es `HH:MM`, fuera del horario de atención o, si es para hoy, una hora que ya pasó (27/11: `"Esa hora ya pasó: hoy el turno tiene que ser a las 15:20 o después"`, en hora de Argentina; la hora actual todavía vale); motivo inválido). El horario lo configura la veterinaria (ver "Horario de atención"); si no lo cambió, es de 08:00 a 20:00 y el último turno puede empezar a las 19:59.
+- 400 (29/11): el turno no termina antes del cierre, en `campos.hora`: `"El turno dura 90 minutos y
+  terminaría a las 20:30, después del cierre (20:00)"`.
 - 404: la mascota no existe o está dada de baja.
 - 409: el veterinario ya tiene un turno a esa hora (los cancelados no cuentan). Viene con `campos.hora`.
+- 409 (29/11): se superpone con otro turno, en `campos.hora`: `"Se superpone con otro turno, de 13:00 a
+  13:20 (este dura 35 minutos)"`.
+
+### El cliente pide su turno (29/11)
+Mismo cuerpo y mismas reglas, y además:
+- Solo para sus mascotas: la de otro da 404, igual que si no existiera.
+- Ni chequeo de adopción (400 en `motivos`, `"El chequeo de adopción lo carga la veterinaria"`) ni urgencia.
+- De **1 hora** a **60 días** adelante (400 en `hora`: `"Pedí el turno con al menos 1 hora de anticipación:
+  hoy, desde las 15:20"`; en `fecha`: `"Podés pedir turno hasta 60 días adelante (hasta el 29/01/2027)"`).
+- El turno va a la **primera veterinaria** que tiene ese horario libre. Si ninguna lo tiene (alguien lo sacó
+  mientras tanto), 409 en `campos.hora`: `"Ese horario ya no está libre: elegí otro"`.
+- Queda `PROGRAMADO`, sin aprobación. Al cliente le llega el aviso de siempre y a la veterinaria, uno por la
+  campana (ver "Avisos de turnos").
 
 ## Horario de atención (Entrega 5)
 `GET /api/pacientes/horario` — **Público** (sin sesión). El horario en que se pueden dar turnos, que la
@@ -138,7 +205,9 @@ veterinaria cambia desde su panel (claves `hora_apertura` y `hora_cierre` y, par
 `hora_apertura_2` y `hora_cierre_2` de la configuración; ver `docs/api/contrato.md` de Backend). Lo
 usan los formularios de turnos para el rango de la hora, y la portada del sitio y "Contactanos" de
 los paneles para mostrar el horario de atención.
-- 200: `{"apertura": "09:00", "cierre": "19:00", "franjas": [{"apertura": "09:00", "cierre": "13:00"}, {"apertura": "16:00", "cierre": "19:00"}]}`.
+- 200: `{"dias": [1, 2, 3, 4, 5, 6], "apertura": "09:00", "cierre": "19:00", "franjas": [{"apertura": "09:00", "cierre": "13:00"}, {"apertura": "16:00", "cierre": "19:00"}]}`.
+  `dias` (29/11): los días que se atiende, de 1 = lunes a 7 = domingo (clave `dias_atencion` de la
+  configuración; por defecto, de lunes a sábado). Un turno en otro día da 400 en `fecha`.
   `franjas` tiene una (de corrido) o dos (horario cortado). Un turno puede empezar dentro de alguna
   franja: desde su apertura y hasta antes de su cierre (en el corte, `400` en `hora` con
   "El horario de atención es de 09:00 a 13:00 y de 16:00 a 19:00"). `apertura` y `cierre` son la
@@ -182,12 +251,38 @@ Veterinario, con CSRF. Termina la promoción ahora: los turnos nuevos de esa fra
 ## Reprogramar un turno (Entrega 5)
 `POST /api/pacientes/turnos/{id}/reprogramar` — Veterinario, con CSRF. Cambia la fecha y la hora de un turno que el cliente pidió mover por WhatsApp. La mascota y el motivo no cambian.
 
-Cuerpo: `{"fecha": "2026-11-12", "hora": "17:30"}`. Mismas reglas de fecha y hora que el alta.
+Cuerpo: `{"fecha": "2026-11-12", "hora": "17:30"}`. Mismas reglas de fecha y hora que el alta, con la
+duración de los motivos del turno (29/11: tampoco se superpone ni termina después del cierre).
 - 200: `{"turno": { ... }}` con la fecha y la hora nuevas. Si son las mismas que tenía, también 200.
 - 400: un error por campo (`fecha`, `hora`), con las mismas reglas del alta (hoy, tampoco una hora que ya pasó).
 - 404: el turno no existe.
 - 409: el turno no está `PROGRAMADO`, o el veterinario ya tiene otro turno a esa hora (con `campos.hora`). El horario anterior queda libre al reprogramar.
 - 409 (26/11): en un turno de vacunación o desparasitación, la fecha nueva no respeta los días mínimos desde la dosis anterior (con `campos.fecha`).
+
+## Urgencias (29/11)
+`POST /api/pacientes/urgencias` — Veterinario, con CSRF. Desde el botón «Urgencia» de la agenda: atiende sin
+turno. Crea un turno de motivo `URGENCIA` ya `EN_ATENCION` y su consulta, y la pantalla abre la consulta.
+
+Cuerpo, una de dos:
+```json
+{ "mascota_id": 101, "fecha": "", "hora": "" }
+{ "duenio_id": 120, "mascota": { "nombre": "Toby", "especie": "PERRO", "raza": "", "fecha_nacimiento": "" },
+  "fecha": "2026-11-29", "hora": "23:30" }
+```
+- Con `mascota_id`, una mascota cargada. Con `duenio_id` y `mascota`, una mascota nueva de ese cliente (con
+  las reglas de "Dar de alta una mascota"). Si el dueño no tiene cuenta, la pantalla lo carga antes con
+  `POST /api/clientes` de Backend: queda **sin activar** hasta que se registra con ese mail y ese teléfono.
+- `fecha` y `hora` son **opcionales**: vacías, ahora. Pueden ser anteriores (una urgencia que se atendió y
+  no se cargó), **nunca futuras**. No importan el horario de atención ni los días que se atiende.
+- **Precio**: el de la consulta de Configuración, **sin promoción**.
+- No revisa superposiciones, pero ocupa su duración (`duracion_urgencia`) en la agenda. Si ya hay un turno
+  de esa veterinaria en ese mismo minuto, la urgencia se corre un minuto.
+- No avisa al cliente: está en la veterinaria.
+- 201: `{"consulta": {"id": 77}, "turno": { ... }}`.
+- 400: un error por campo: `mascota_id` (`"Elegí la mascota de la lista"`), `duenio_id` (`"Elegí el dueño (o
+  cargalo si no tiene cuenta)"`), los de la mascota nueva con el prefijo `mascota_` (`mascota_nombre`,
+  `mascota_especie`, …), `fecha` (`"La fecha no puede ser futura"`) y `hora` (`"La hora no puede ser
+  posterior a ahora (14:43)"`).
 
 ## Avisos de turnos (25/11)
 
@@ -202,6 +297,16 @@ Cuando la veterinaria **carga**, **reprograma** o **cancela** un turno, al dueñ
 | Carga | `turno-{id}-asignado-{web\|whatsapp}` (el chequeo de adopción, no) |
 | Reprograma | `turno-{id}-reprogramado-{AAAAMMDDHHMMSS}-{web\|whatsapp}`; el chequeo, `turno-{id}-reprogramado-{AAAAMMDDHHMMSS}-{adoptante\|rescatista}-{web\|whatsapp}` |
 | Cancela | `turno-{id}-cancelado-{web\|whatsapp}`; el chequeo, `turno-{id}-cancelado-{adoptante\|rescatista}-{web\|whatsapp}` |
+
+**Turnos del cliente (29/11).** Cuando el cliente pide o cancela un turno desde la página, a la
+**veterinaria del turno** le llega un aviso solo por la campana (`WEB`): «Sofía Benítez pidió turno para
+Michi el …» o «… canceló el turno de Michi del …. El horario quedó libre.». Al cliente que lo pide le llega el
+aviso de carga de siempre; al que cancela, ninguno.
+
+| Cuándo | `id_operacion` |
+|---|---|
+| El cliente pide | `turno-{id}-pedido-por-cliente-web` |
+| El cliente cancela | `turno-{id}-cancelado-por-cliente-web` |
 
 ## Dar de alta una mascota (etapa 3)
 `POST /api/pacientes/mascotas` — Cliente o rescatista. El dueño es el usuario de la sesión.

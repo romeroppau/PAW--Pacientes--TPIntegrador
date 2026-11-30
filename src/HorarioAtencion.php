@@ -10,7 +10,18 @@ class HorarioAtencion
     //  'franjas' => [['apertura' => '09:00', 'cierre' => '13:00'], ['apertura' => '16:00', 'cierre' => '19:00']]]
     // apertura es la del primer horario y cierre la del último (sirven de mínimo y máximo); los turnos
     // se pueden dar dentro de alguna de las franjas.
+    // 'dias': los días de la semana que se atiende (1 = lunes … 7 = domingo; dias_atencion, por defecto de
+    // lunes a sábado). Los otros días no se dan turnos (DECISIONES.md, sección 1).
+    public const DIAS_POR_DEFECTO = [1, 2, 3, 4, 5, 6];
+
     public static function actual(): array
+    {
+        $dias = method_exists('Configuracion', 'dias') ? Configuracion::dias('dias_atencion', self::DIAS_POR_DEFECTO) : self::DIAS_POR_DEFECTO;
+
+        return ['dias' => $dias] + self::franjas();
+    }
+
+    private static function franjas(): array
     {
         $primera = [
             'apertura' => Configuracion::hora('hora_apertura', ValidadorTurno::HORA_APERTURA),

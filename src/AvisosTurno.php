@@ -56,6 +56,37 @@ class AvisosTurno
     // (antes solo a la dueña, la rescatista: el adoptante no se enteraba).
 
     // ¿Es el turno del chequeo de una adopción? (por su motivo principal o por uno de sus motivos)
+    // A la veterinaria del turno, solo por la campana, cuando el cliente lo pide desde «Pedir turno»
+    // (devolución del 29/11; DECISIONES.md, sección 1).
+    public static function pedidoPorCliente(array $turno): array
+    {
+        $mensaje = "{$turno['duenio']['nombre']} pidió turno para {$turno['mascota']['nombre']} el "
+            . self::cuando($turno['fecha'], $turno['hora']) . ': ' . self::motivo($turno) . '.';
+
+        return [self::aLaVeterinaria($turno, $mensaje, "turno-{$turno['id']}-pedido-por-cliente")];
+    }
+
+    // A la veterinaria, por la campana, cuando el cliente cancela su turno desde «Mis turnos».
+    public static function canceladoPorCliente(array $turno): array
+    {
+        $mensaje = "{$turno['duenio']['nombre']} canceló el turno de {$turno['mascota']['nombre']} del "
+            . self::cuando($turno['fecha'], $turno['hora']) . ': ' . self::motivo($turno) . '. El horario quedó libre.';
+
+        return [self::aLaVeterinaria($turno, $mensaje, "turno-{$turno['id']}-cancelado-por-cliente")];
+    }
+
+    private static function aLaVeterinaria(array $turno, string $mensaje, string $operacion): array
+    {
+        return [
+            'usuario_id' => (int) $turno['veterinario']['id'],
+            'tipo' => 'TURNO',
+            'canal' => 'WEB',
+            'mensaje' => mb_substr($mensaje, 0, 500),
+            'fecha_programada' => date('Y-m-d H:i:s'),
+            'id_operacion' => "$operacion-web",
+        ];
+    }
+
     public static function esChequeo(array $turno): bool
     {
         if (($turno['motivo'] ?? null) === 'CHEQUEO_ADOPCION') {
