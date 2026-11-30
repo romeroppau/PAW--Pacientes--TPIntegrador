@@ -46,6 +46,11 @@ El `id` de cada ítem es el que se usa para quitarlo.
 - 201: `{"consulta": { ... }}`
 - 404: el turno no existe.
 - 409: el turno no está `PROGRAMADO` o ya tiene consulta.
+- 409 (29/11): el turno no es de hoy. **Solo se atienden los turnos de hoy**, a cualquier hora del día
+  (DECISIONES.md del Gateway, sección 2). Mensaje: `"Solo se atienden los turnos de hoy: este es del
+  01/12/2026"` (uno futuro) o `"Solo se atienden los turnos de hoy: si el cliente vino, reprogramá el turno
+  para hoy y atendelo"` (uno de un día anterior). La urgencia (`POST /api/pacientes/urgencias`) no pasa por
+  esta regla: se crea ya en atención, también con una fecha anterior.
 
 ## Ver consulta
 `GET /api/pacientes/consultas/{id}` — Veterinario.
