@@ -94,7 +94,7 @@ class TurnoControlador
         }
 
         $repositorio = self::repositorio();
-        $resultado = $repositorio->crear($datos, (int) $sesion['id'], self::precioPara($datos['fecha'], $datos['hora']));
+        $resultado = $repositorio->crear($datos, (int) $sesion['id'], self::precioPara($datos['fecha'], $datos['hora']), self::franjas());
 
         if ($resultado === 'mascota_inexistente') {
             Response::error('Mascota no encontrada', 404);
@@ -103,6 +103,10 @@ class TurnoControlador
 
         if ($resultado === 'ocupado') {
             Response::error('Ya hay un turno a esa hora', 409, ['hora' => 'Ya tenés un turno a esa hora']);
+            return;
+        }
+
+        if (self::sinLugar($resultado, $repositorio)) {
             return;
         }
 
@@ -146,7 +150,12 @@ class TurnoControlador
 
         $repositorio = self::repositorio();
 
-        switch ($repositorio->reprogramar($id, $datos['fecha'], $datos['hora'], self::precioPara($datos['fecha'], $datos['hora']))) {
+        $resultado = $repositorio->reprogramar($id, $datos['fecha'], $datos['hora'], self::precioPara($datos['fecha'], $datos['hora']), self::franjas());
+        if (self::sinLugar($resultado, $repositorio)) {
+            return;
+        }
+
+        switch ($resultado) {
             case 'ok':
                 $turno = $repositorio->detalle($id);
                 // El chequeo de una adopción: al adoptante y a la rescatista (27/11).
@@ -168,6 +177,30 @@ class TurnoControlador
     }
 
     // ---------- Ayudas ----------
+
+    // Las franjas del horario de atención ([['apertura' => '09:00', 'cierre' => '13:00'], ...]).
+    private static function franjas(): array
+    {
+        $horario = HorarioAtencion::actual();
+
+        return $horario['franjas'] ?? [['apertura' => $horario['apertura'], 'cierre' => $horario['cierre']]];
+    }
+
+    // El turno no entra por su duración (DECISIONES.md, sección 1): pisa otro (409) o termina después del
+    // cierre (400). El texto va en el campo hora. Devuelve true si respondió.
+    private static function sinLugar(int|string $resultado, TurnoRepositorio $repositorio): bool
+    {
+        if ($resultado === 'superpuesto') {
+            Response::error($repositorio->conflicto, 409, ['hora' => $repositorio->conflicto]);
+            return true;
+        }
+        if ($resultado === 'cierre') {
+            Response::error($repositorio->conflicto, 400, ['hora' => $repositorio->conflicto]);
+            return true;
+        }
+
+        return false;
+    }
 
     // El precio que guarda un turno de esa fecha y hora: el precio base de hoy y, si su franja tiene una
     // promoción vigente que llega hasta ese día, su descuento.
