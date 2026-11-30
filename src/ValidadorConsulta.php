@@ -63,6 +63,20 @@ class ValidadorConsulta
         return $errores;
     }
 
+    // Reglas para iniciar atención sobre un turno existente desde la agenda.
+    public static function validarInicioAtencion(array $turno, string $hoy): ?string
+    {
+        if (($turno['estado'] ?? null) !== 'PROGRAMADO') {
+            return 'El turno no está programado o ya tiene una consulta';
+        }
+
+        if (($turno['fecha'] ?? null) !== $hoy) {
+            return 'Solo se atienden los turnos de hoy';
+        }
+
+        return null;
+    }
+
     // Requisitos para finalizar, sobre la consulta tal como está guardada:
     // diagnóstico no vacío, valor base cargado, un total que entre en la factura y, si el turno es para
     // una vacuna o desparasitación del calendario, su insumo cargado.

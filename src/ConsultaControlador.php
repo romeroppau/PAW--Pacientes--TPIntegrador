@@ -24,7 +24,7 @@ class ConsultaControlador
             return;
         }
 
-        $resultado = $repositorio->iniciarAtencion($turnoId, PrecioTurno::precioBase());
+        $resultado = $repositorio->iniciarAtencion($turnoId, PrecioTurno::precioBase(), date('Y-m-d'));
 
         if ($resultado['estado'] === 'turno_inexistente') {
             Response::error('Turno no encontrado', 404);
@@ -33,6 +33,11 @@ class ConsultaControlador
 
         if ($resultado['estado'] === 'no_programado') {
             Response::error('El turno no está programado o ya tiene una consulta', 409);
+            return;
+        }
+
+        if ($resultado['estado'] === 'no_es_de_hoy') {
+            Response::error('Solo se atienden los turnos de hoy', 409);
             return;
         }
 

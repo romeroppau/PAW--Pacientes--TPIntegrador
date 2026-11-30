@@ -27,14 +27,15 @@ class ConsultaRepositorio
     }
 
     // Crea la consulta de un turno PROGRAMADO y lo pasa a EN_ATENCION, en una sola transacción.
+    // Si recibe $hoy (desde la agenda), exige que la fecha del turno sea ese día.
     // El valor de la consulta es el que guardó el turno al sacarse (precio base con el descuento de su
     // franja, migración 020) y no se edita. Un turno de antes de la migración no lo tiene: usa
     // $precioBase (el de la configuración de hoy), sin descuento.
-    // Devuelve ['estado' => 'ok', 'id' => n], 'turno_inexistente' o 'no_programado'.
-    public function iniciarAtencion(int $turnoId, float $precioBase): array
+    // Devuelve ['estado' => 'ok', 'id' => n], 'turno_inexistente', 'no_programado' o 'no_es_de_hoy'.
+    public function iniciarAtencion(int $turnoId, float $precioBase, ?string $hoy = null): array
     {
-        return $this->enTransaccion(function () use ($turnoId, $precioBase): array {
-            $turno = $this->fila('SELECT estado, precio_consulta, descuento FROM turno WHERE id = ? FOR UPDATE', [$turnoId]);
+        return $this->enTransaccion(function () use ($turnoId, $precioBase, $hoy): array {
+            $turno = $this->fila('SELECT estado, fecha, precio_consulta, descuento FROM turno WHERE id = ? FOR UPDATE', [$turnoId]);
 
             if ($turno === null) {
                 return ['estado' => 'turno_inexistente'];
@@ -42,6 +43,10 @@ class ConsultaRepositorio
 
             if ($turno['estado'] !== 'PROGRAMADO') {
                 return ['estado' => 'no_programado'];
+            }
+
+            if ($hoy !== null && $turno['fecha'] !== $hoy) {
+                return ['estado' => 'no_es_de_hoy'];
             }
 
             $valor = $turno['precio_consulta'] === null
