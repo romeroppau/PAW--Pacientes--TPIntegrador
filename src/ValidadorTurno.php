@@ -114,7 +114,7 @@ class ValidadorTurno
         if (in_array('CHEQUEO_ADOPCION', $motivos, true)) {
             $errores['motivos'] = 'El chequeo de adopción lo carga la veterinaria';
         } elseif (in_array('URGENCIA', $motivos, true)) {
-            // Las urgencias se atienden sin turno: las carga la veterinaria desde Consultas.
+            // Las urgencias se atienden sin turno: las carga la veterinaria con el botón «Urgencia» de la agenda.
             $errores['motivos'] = 'Para una urgencia no se pide turno: llamá o escribí por WhatsApp a la veterinaria';
         }
 

@@ -44,8 +44,10 @@ Los turnos se coordinan por **WhatsApp** y los carga la veterinaria en la agenda
 | Endpoint | Qué hace |
 | --- | --- |
 | `GET /api/pacientes/turnos` | La agenda del día para la veterinaria; los turnos de sus mascotas para el cliente (próximos y anteriores, con filtros) |
-| `POST /api/pacientes/turnos` | Cargar un turno. Un veterinario no puede tener dos turnos a la misma hora; un turno cancelado libera su horario |
-| `POST …/turnos/{id}/reprogramar`, `…/cancelar`, `…/ausente` | Reprogramar, cancelar o marcar ausente (solo si ya llegó su día) |
+| `GET /api/pacientes/turnos/disponibles` | Los horarios libres para unos motivos: el turno dura la suma de sus motivos, entra antes del cierre y no pisa otro (29/11) |
+| `POST /api/pacientes/turnos` | Cargar un turno: la veterinaria desde la agenda o el cliente desde «Pedir turno» (29/11). Dos turnos no se superponen; un turno cancelado libera su horario |
+| `POST …/turnos/{id}/reprogramar`, `…/cancelar`, `…/ausente` | Reprogramar, cancelar o marcar ausente (solo si ya llegó su día). El cliente cancela los suyos hasta unas horas antes (29/11) |
+| `POST /api/pacientes/urgencias` | Urgencia sin turno: crea el turno ya en atención y su consulta; puede dar de alta la mascota (29/11) |
 | `GET /api/pacientes/horario` | El horario de atención que configuró la veterinaria |
 
 Motivos: `CONSULTA`, `VACUNACION` y `CHEQUEO_ADOPCION` (el turno de chequeo obligatorio de una adopción, que el adoptante ve en sus turnos).
