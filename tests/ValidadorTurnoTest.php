@@ -299,4 +299,29 @@ class ValidadorTurnoTest extends TestCase
             ValidadorTurno::reglasDelCliente($turno('2026-12-02', '09:00', [['motivo' => 'CONSULTA'], ['motivo' => 'CHEQUEO_ADOPCION']]), '2026-11-30', '15:00')
         );
     }
+
+    // El cliente cancela su turno hasta las horas antes de Configuración, y nunca el chequeo de adopción.
+    public function testCuandoPuedeCancelarElCliente(): void
+    {
+        $turno = ['estado' => 'PROGRAMADO', 'motivo' => 'CONSULTA', 'fecha' => '2026-12-02', 'hora' => '10:00'];
+
+        $this->assertNull(ValidadorTurno::cancelacionDelCliente($turno, '2026-12-02 07:00', 3));
+        $this->assertSame(
+            'Falta menos de 3 horas para el turno: para cancelarlo, avisale a la veterinaria por WhatsApp',
+            ValidadorTurno::cancelacionDelCliente($turno, '2026-12-02 07:01', 3)
+        );
+        $this->assertSame(
+            'Falta menos de 1 hora para el turno: para cancelarlo, avisale a la veterinaria por WhatsApp',
+            ValidadorTurno::cancelacionDelCliente($turno, '2026-12-02 09:30', 1)
+        );
+        // Con 0 horas, hasta la hora del turno.
+        $this->assertNull(ValidadorTurno::cancelacionDelCliente($turno, '2026-12-02 10:00', 0));
+        $this->assertSame('El turno ya empezó: avisale a la veterinaria por WhatsApp', ValidadorTurno::cancelacionDelCliente($turno, '2026-12-02 10:01', 0));
+
+        $this->assertSame('El turno no está programado', ValidadorTurno::cancelacionDelCliente(['estado' => 'CANCELADO'] + $turno, '2026-11-30 10:00', 3));
+        $this->assertSame(
+            'El chequeo de adopción lo cancela la veterinaria: escribile por WhatsApp',
+            ValidadorTurno::cancelacionDelCliente(['motivo' => 'CHEQUEO_ADOPCION'] + $turno, '2026-11-30 10:00', 3)
+        );
+    }
 }

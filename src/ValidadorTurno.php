@@ -14,6 +14,8 @@ class ValidadorTurno
     // (DECISIONES.md, sección 1).
     public const MINUTOS_ANTICIPACION_CLIENTE = 60;
     public const DIAS_ADELANTE_CLIENTE = 60;
+    // Hasta cuántas horas antes el cliente cancela su turno, si la veterinaria no lo cambió en Configuración.
+    public const HORAS_CANCELAR_CLIENTE = 3;
     // Un turno puede tener varios motivos (migración 026), hasta este tope.
     public const MAXIMO_MOTIVOS = 8;
     // Horario por defecto (el mismo que figura en el catálogo de configuración de Backend).
@@ -120,6 +122,27 @@ class ValidadorTurno
         }
 
         return $errores;
+    }
+
+    // Por qué el cliente no puede cancelar este turno desde la página, o null si puede. $turno: el detalle
+    // (TurnoRepositorio::detalle); $ahora: "AAAA-MM-DD HH:MM"; $horas: las de Configuración.
+    public static function cancelacionDelCliente(array $turno, string $ahora, int $horas): ?string
+    {
+        if ($turno['estado'] !== 'PROGRAMADO') {
+            return 'El turno no está programado';
+        }
+        if ($turno['motivo'] === 'CHEQUEO_ADOPCION') {
+            return 'El chequeo de adopción lo cancela la veterinaria: escribile por WhatsApp';
+        }
+
+        $limite = (new DateTimeImmutable($turno['fecha'] . ' ' . substr($turno['hora'], 0, 5)))->modify("-$horas hours");
+        if (new DateTimeImmutable($ahora) > $limite) {
+            return $horas === 0
+                ? 'El turno ya empezó: avisale a la veterinaria por WhatsApp'
+                : "Falta menos de $horas " . ($horas === 1 ? 'hora' : 'horas') . ' para el turno: para cancelarlo, avisale a la veterinaria por WhatsApp';
+        }
+
+        return null;
     }
 
     // Reprogramar: solo cambian la fecha y la hora, con las mismas reglas del alta.

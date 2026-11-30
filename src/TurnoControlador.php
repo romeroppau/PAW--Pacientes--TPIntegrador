@@ -133,9 +133,45 @@ class TurnoControlador
     }
 
     // POST /api/pacientes/turnos/{id}/cancelar
+    // La veterinaria cancela cualquier turno programado. El cliente, desde «Mis turnos», los de sus mascotas
+    // hasta las horas antes que diga Configuración (horas_cancelar_turno, 3 por defecto) y nunca el chequeo
+    // de adopción (DECISIONES.md, sección 1). El turno de otro cliente le da 404.
     public static function cancelar(array $parametros): void
     {
-        self::cambiarEstado($parametros, 'CANCELADO', null);
+        $sesion = Auth::requerirRol(['VETERINARIO', 'CLIENTE']);
+        if ($sesion['rol'] === 'VETERINARIO') {
+            self::cambiarEstado($parametros, 'CANCELADO', null);
+            return;
+        }
+
+        Auth::verificarCsrf($sesion);
+        $repositorio = self::repositorio();
+        $id = ParametroRuta::entero($parametros, 'id');
+        $turno = $id === null ? null : $repositorio->detalle($id);
+        if ($turno === null || $turno['duenio']['id'] !== (int) $sesion['id']) {
+            Response::error(self::TURNO_NO_ENCONTRADO, 404);
+            return;
+        }
+
+        $error = ValidadorTurno::cancelacionDelCliente($turno, date('Y-m-d H:i'), self::horasParaCancelar());
+        if ($error !== null) {
+            Response::error($error, 409);
+            return;
+        }
+
+        if ($repositorio->cambiarEstado($id, 'CANCELADO', null) !== 'ok') {
+            Response::error('El turno no está programado', 409);
+            return;
+        }
+
+        // Al cliente no se le avisa que canceló (lo hizo él); a la veterinaria, por la campana (1.6).
+        Response::json(['turno' => $repositorio->detalle($id)]);
+    }
+
+    // Hasta cuántas horas antes cancela el cliente (Configuración → Turnos; catálogo en Backend).
+    public static function horasParaCancelar(): int
+    {
+        return class_exists('Configuracion') ? Configuracion::entero('horas_cancelar_turno', ValidadorTurno::HORAS_CANCELAR_CLIENTE, 0, 72) : ValidadorTurno::HORAS_CANCELAR_CLIENTE;
     }
 
     // POST /api/pacientes/turnos/{id}/ausente
