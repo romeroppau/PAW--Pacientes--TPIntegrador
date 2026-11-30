@@ -108,4 +108,13 @@ class ValidadorConsultaTest extends TestCase
         $consulta['insumos'][] = ['insumo_id' => 106, 'aplicacion' => 'ANTIRRABICA'];
         $this->assertSame([], ValidadorConsulta::validarParaFinalizar($consulta));
     }
+
+    public function testSoloSeAtiendenLosTurnosDeHoy(): void
+    {
+        $this->assertNull(ValidadorConsulta::errorDeAtencion('2026-11-30', '2026-11-30'));
+        $this->assertSame('Solo se atienden los turnos de hoy: este es del 01/12/2026',
+            ValidadorConsulta::errorDeAtencion('2026-12-01', '2026-11-30'));
+        $this->assertSame('Solo se atienden los turnos de hoy: si el cliente vino, reprogramá el turno para hoy y atendelo',
+            ValidadorConsulta::errorDeAtencion('2026-11-29', '2026-11-30'));
+    }
 }

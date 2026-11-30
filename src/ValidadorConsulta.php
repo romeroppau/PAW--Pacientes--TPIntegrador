@@ -123,4 +123,19 @@ class ValidadorConsulta
 
         return [];
     }
+
+    // Solo se atienden los turnos de hoy, a cualquier hora de hoy (devolución del 29/11; DECISIONES.md,
+    // sección 2): la agenda, los reportes, el historial y la factura quedan con la fecha real de la atención.
+    // La urgencia no pasa por acá: se carga ya en atención, también con una fecha anterior.
+    // Devuelve el mensaje del 409, o null si se puede atender.
+    public static function errorDeAtencion(string $fechaTurno, string $hoy): ?string
+    {
+        if ($fechaTurno === $hoy) {
+            return null;
+        }
+
+        return $fechaTurno > $hoy
+            ? 'Solo se atienden los turnos de hoy: este es del ' . implode('/', array_reverse(explode('-', $fechaTurno)))
+            : 'Solo se atienden los turnos de hoy: si el cliente vino, reprogramá el turno para hoy y atendelo';
+    }
 }

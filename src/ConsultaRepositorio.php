@@ -31,10 +31,12 @@ class ConsultaRepositorio
     // franja, migración 020) y no se edita. Un turno de antes de la migración no lo tiene: usa
     // $precioBase (el de la configuración de hoy), sin descuento.
     // Devuelve ['estado' => 'ok', 'id' => n], 'turno_inexistente' o 'no_programado'.
-    public function iniciarAtencion(int $turnoId, float $precioBase): array
+    // $hoy: con la fecha de hoy, solo si el turno es de hoy (si no, 'otro_dia' con el mensaje); null para la
+    // urgencia, que puede ser de un día anterior (UrgenciaControlador).
+    public function iniciarAtencion(int $turnoId, float $precioBase, ?string $hoy = null): array
     {
-        return $this->enTransaccion(function () use ($turnoId, $precioBase): array {
-            $turno = $this->fila('SELECT estado, precio_consulta, descuento FROM turno WHERE id = ? FOR UPDATE', [$turnoId]);
+        return $this->enTransaccion(function () use ($turnoId, $precioBase, $hoy): array {
+            $turno = $this->fila('SELECT fecha, estado, precio_consulta, descuento FROM turno WHERE id = ? FOR UPDATE', [$turnoId]);
 
             if ($turno === null) {
                 return ['estado' => 'turno_inexistente'];
@@ -42,6 +44,11 @@ class ConsultaRepositorio
 
             if ($turno['estado'] !== 'PROGRAMADO') {
                 return ['estado' => 'no_programado'];
+            }
+
+            $error = $hoy === null ? null : ValidadorConsulta::errorDeAtencion((string) $turno['fecha'], $hoy);
+            if ($error !== null) {
+                return ['estado' => 'otro_dia', 'mensaje' => $error];
             }
 
             $valor = $turno['precio_consulta'] === null
