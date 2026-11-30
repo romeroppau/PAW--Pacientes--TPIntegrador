@@ -217,6 +217,16 @@ class TurnoRepositorio
 
     // ---------- Duración y superposición (DECISIONES.md, sección 1) ----------
 
+    // El id del dueño de una mascota activa, o null si no existe o está dada de baja.
+    public function duenioDeMascota(int $mascotaId): ?int
+    {
+        $sentencia = $this->db->prepare('SELECT duenio_id FROM mascota WHERE id = ? AND activo = 1');
+        $sentencia->execute([$mascotaId]);
+        $duenio = $sentencia->fetchColumn();
+
+        return $duenio === false ? null : (int) $duenio;
+    }
+
     // Los ids de las veterinarias (las que atienden turnos).
     public function veterinarias(): array
     {

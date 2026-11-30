@@ -10,6 +10,10 @@ class ValidadorTurno
     public const MOTIVOS = ['CONSULTA', 'VACUNACION', 'DESPARASITACION', 'CASTRACION', 'CIRUGIA', 'CONTROL', 'URGENCIA', 'CHEQUEO_ADOPCION'];
     // Los motivos que dan algo del calendario sanitario: el turno dice cuál (plan_sanitario_id).
     public const MOTIVOS_DEL_CALENDARIO = ['VACUNACION', 'DESPARASITACION'];
+    // El cliente pide su turno con 1 hora de anticipación como mínimo y hasta 60 días adelante
+    // (DECISIONES.md, sección 1).
+    public const MINUTOS_ANTICIPACION_CLIENTE = 60;
+    public const DIAS_ADELANTE_CLIENTE = 60;
     // Un turno puede tener varios motivos (migración 026), hasta este tope.
     public const MAXIMO_MOTIVOS = 8;
     // Horario por defecto (el mismo que figura en el catálogo de configuración de Backend).
@@ -90,6 +94,32 @@ class ValidadorTurno
 
         $limpios['motivos'] = $motivos;
         $limpios['motivo'] = MotivosTurno::principal($motivos);
+    }
+
+    // Lo que se le pide además al cliente que saca su turno (DECISIONES.md, sección 1), sobre los datos ya
+    // validados por validarAlta: no elige el chequeo de adopción, y lo pide con 1 hora de anticipación como
+    // mínimo y hasta 60 días adelante. $ahora: "HH:MM" de hoy. Devuelve los errores por campo.
+    public static function reglasDelCliente(array $datos, string $hoy, string $ahora): array
+    {
+        $errores = [];
+        if (in_array('CHEQUEO_ADOPCION', array_column($datos['motivos'], 'motivo'), true)) {
+            $errores['motivos'] = 'El chequeo de adopción lo carga la veterinaria';
+        }
+
+        $ultimo = (new DateTimeImmutable($hoy))->modify('+' . self::DIAS_ADELANTE_CLIENTE . ' days');
+        if ($datos['fecha'] > $ultimo->format('Y-m-d')) {
+            $errores['fecha'] = 'Podés pedir turno hasta ' . self::DIAS_ADELANTE_CLIENTE . ' días adelante (hasta el ' . $ultimo->format('d/m/Y') . ')';
+        } elseif ($datos['fecha'] === $hoy) {
+            $minutos = (int) substr($ahora, 0, 2) * 60 + (int) substr($ahora, 3, 2) + self::MINUTOS_ANTICIPACION_CLIENTE;
+            $desde = sprintf('%02d:%02d', intdiv($minutos, 60), $minutos % 60);
+            if ($minutos >= 24 * 60) {
+                $errores['hora'] = 'Hoy ya no se pueden pedir turnos: elegí otro día';
+            } elseif ($datos['hora'] < $desde) {
+                $errores['hora'] = "Pedí el turno con al menos 1 hora de anticipación: hoy, desde las $desde";
+            }
+        }
+
+        return $errores;
     }
 
     // Reprogramar: solo cambian la fecha y la hora, con las mismas reglas del alta.

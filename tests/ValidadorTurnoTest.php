@@ -270,4 +270,33 @@ class ValidadorTurnoTest extends TestCase
         $this->assertSame('los martes', ValidadorTurno::textoDias([2]));
         $this->assertSame('todos los días', ValidadorTurno::textoDias([1, 2, 3, 4, 5, 6, 7]));
     }
+
+    // Lo que se le pide además al cliente que saca su turno (DECISIONES.md, sección 1).
+    public function testLasReglasDelCliente(): void
+    {
+        $turno = fn (string $fecha, string $hora, array $motivos = [['motivo' => 'CONSULTA']]) => ['fecha' => $fecha, 'hora' => $hora, 'motivos' => $motivos];
+
+        $this->assertSame([], ValidadorTurno::reglasDelCliente($turno('2026-12-02', '09:00'), '2026-11-30', '15:00'));
+        // Hoy, con 1 hora de anticipación como mínimo.
+        $this->assertSame([], ValidadorTurno::reglasDelCliente($turno('2026-11-30', '16:00'), '2026-11-30', '15:00'));
+        $this->assertSame(
+            ['hora' => 'Pedí el turno con al menos 1 hora de anticipación: hoy, desde las 16:00'],
+            ValidadorTurno::reglasDelCliente($turno('2026-11-30', '15:45'), '2026-11-30', '15:00')
+        );
+        $this->assertSame(
+            ['hora' => 'Hoy ya no se pueden pedir turnos: elegí otro día'],
+            ValidadorTurno::reglasDelCliente($turno('2026-11-30', '23:30'), '2026-11-30', '23:10')
+        );
+        // Hasta 60 días adelante.
+        $this->assertSame([], ValidadorTurno::reglasDelCliente($turno('2027-01-29', '10:00'), '2026-11-30', '15:00'));
+        $this->assertSame(
+            ['fecha' => 'Podés pedir turno hasta 60 días adelante (hasta el 29/01/2027)'],
+            ValidadorTurno::reglasDelCliente($turno('2027-01-30', '10:00'), '2026-11-30', '15:00')
+        );
+        // El chequeo de adopción lo carga la veterinaria.
+        $this->assertSame(
+            ['motivos' => 'El chequeo de adopción lo carga la veterinaria'],
+            ValidadorTurno::reglasDelCliente($turno('2026-12-02', '09:00', [['motivo' => 'CONSULTA'], ['motivo' => 'CHEQUEO_ADOPCION']]), '2026-11-30', '15:00')
+        );
+    }
 }

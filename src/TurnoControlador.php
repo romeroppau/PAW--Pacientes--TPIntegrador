@@ -6,9 +6,6 @@ class TurnoControlador
 {
     private const TURNO_NO_ENCONTRADO = 'Turno no encontrado';
     private const DIAS_HACIA_ATRAS_CLIENTE = 30;
-    // El cliente saca su turno con 1 hora de anticipación como mínimo y hasta 60 días adelante (DECISIONES.md, 1).
-    public const MINUTOS_ANTICIPACION_CLIENTE = 60;
-    public const DIAS_ADELANTE_CLIENTE = 60;
 
     // GET /api/pacientes/horario — público (sin sesión). El horario de atención que configuró la
     // veterinaria: {"apertura": "09:00", "cierre": "19:00", "franjas": [{"apertura": "09:00",
@@ -56,7 +53,7 @@ class TurnoControlador
         $consulta = Request::query();
         $hoy = date('Y-m-d');
         $esCliente = $sesion['rol'] === 'CLIENTE';
-        $ultimo = (new DateTimeImmutable($hoy))->modify($esCliente ? '+' . self::DIAS_ADELANTE_CLIENTE . ' days' : '+1 year')->format('Y-m-d');
+        $ultimo = (new DateTimeImmutable($hoy))->modify($esCliente ? '+' . ValidadorTurno::DIAS_ADELANTE_CLIENTE . ' days' : '+1 year')->format('Y-m-d');
 
         $errores = [];
         $desde = $consulta['desde'] ?? $hoy;
@@ -87,7 +84,7 @@ class TurnoControlador
         $ocupados = $repositorio->ocupados($desde, $hasta);
         $veterinarias = $repositorio->veterinarias();
         // Hoy: desde ahora (la veterinaria) o desde 1 hora después (el cliente), redondeado al minuto.
-        $primeraHoy = date('H:i', time() + ($esCliente ? self::MINUTOS_ANTICIPACION_CLIENTE * 60 : 0));
+        $primeraHoy = date('H:i', time() + ($esCliente ? ValidadorTurno::MINUTOS_ANTICIPACION_CLIENTE * 60 : 0));
         if ($primeraHoy < date('H:i')) {
             $primeraHoy = '24:00';   // pasada la medianoche: hoy ya no queda nada
         }
@@ -152,13 +149,25 @@ class TurnoControlador
     // El veterinario del turno es el de la sesión, nunca uno que venga en el cuerpo.
     public static function crear(): void
     {
-        $sesion = Auth::requerirRol(['VETERINARIO']);
+        // La veterinaria (desde la agenda) o el cliente (desde «Pedir turno», devolución del 29/11).
+        $sesion = Auth::requerirRol(['VETERINARIO', 'CLIENTE']);
         Auth::verificarCsrf($sesion);
+        $esCliente = $sesion['rol'] === 'CLIENTE';
 
         [$datos, $errores] = ValidadorTurno::validarAlta(Request::json(), date('Y-m-d'), HorarioAtencion::actual(), date('H:i'));
+        if ($errores === [] && $esCliente) {
+            $errores = ValidadorTurno::reglasDelCliente($datos, date('Y-m-d'), date('H:i'));
+        }
 
         if ($errores !== []) {
             Response::error('Revisá los datos del turno', 400, $errores);
+            return;
+        }
+
+        $repositorio = self::repositorio();
+        // El cliente, solo para sus mascotas: la de otro da 404, igual que si no existiera.
+        if ($esCliente && $repositorio->duenioDeMascota($datos['mascota_id']) !== (int) $sesion['id']) {
+            Response::error('Mascota no encontrada', 404);
             return;
         }
 
@@ -187,8 +196,23 @@ class TurnoControlador
             $datos['motivos'][$i]['evento_sanitario_id'] = $evento['evento_id'];
         }
 
-        $repositorio = self::repositorio();
-        $resultado = $repositorio->crear($datos, (int) $sesion['id'], self::precioPara($datos['fecha'], $datos['hora']), self::franjas());
+        // La veterinaria carga sus turnos; el del cliente va a la primera veterinaria con ese horario libre
+        // (en producción hay una sola).
+        $precio = self::precioPara($datos['fecha'], $datos['hora']);
+        foreach ($esCliente ? $repositorio->veterinarias() : [(int) $sesion['id']] as $veterinaria) {
+            $resultado = $repositorio->crear($datos, $veterinaria, $precio, self::franjas());
+            if (!in_array($resultado, ['ocupado', 'superpuesto'], true)) {
+                break;
+            }
+        }
+        $resultado ??= 'ocupado';
+
+        // Al cliente no se le cuenta el turno de otro: el horario no está libre, y que elija otro.
+        if ($esCliente && in_array($resultado, ['ocupado', 'superpuesto'], true)) {
+            $mensaje = 'Ese horario ya no está libre: elegí otro';
+            Response::error($mensaje, 409, ['hora' => $mensaje]);
+            return;
+        }
 
         if ($resultado === 'mascota_inexistente') {
             Response::error('Mascota no encontrada', 404);
