@@ -51,7 +51,7 @@ class ValidadorTurnoTest extends TestCase
 
     public function testLosMotivosNuevosNoPidenNadaDelCalendario(): void
     {
-        foreach (['CASTRACION', 'CIRUGIA', 'CONTROL', 'URGENCIA', 'CONSULTA'] as $motivo) {
+        foreach (['CASTRACION', 'CIRUGIA', 'CONTROL', 'CONSULTA'] as $motivo) {
             $datos = ['mascota_id' => 101, 'fecha' => self::HOY, 'hora' => '17:30', 'motivo' => $motivo, 'plan_sanitario_id' => 5];
             [$limpios, $errores] = ValidadorTurno::validarAlta($datos, self::HOY);
 
@@ -328,5 +328,24 @@ class ValidadorTurnoTest extends TestCase
             'El chequeo de adopción lo cancela la veterinaria: escribile por WhatsApp',
             ValidadorTurno::cancelacionDelCliente(['motivo' => 'CHEQUEO_ADOPCION'] + $turno, '2026-11-30 10:00', 3)
         );
+    }
+
+    // Una urgencia no se carga como turno (DECISIONES.md, sección 2): se atiende desde «Urgencia».
+    public function testUnaUrgenciaNoSeCargaComoTurno(): void
+    {
+        [, $errores] = ValidadorTurno::validarAlta(['mascota_id' => 101, 'fecha' => self::HOY, 'hora' => '17:30', 'motivo' => 'URGENCIA'], self::HOY);
+        $this->assertSame(['motivos' => 'Una urgencia no se carga como turno: usá el botón «Urgencia» de la agenda'], $errores);
+    }
+
+    // La fecha y la hora de una urgencia: opcionales (ahora), nunca en el futuro; antes, sí.
+    public function testLaFechaYLaHoraDeUnaUrgencia(): void
+    {
+        $this->assertSame([['fecha' => '2026-11-30', 'hora' => '15:10'], []], ValidadorTurno::fechaYHoraDeUrgencia([], '2026-11-30', '15:10'));
+        $this->assertSame([['fecha' => '2026-11-28', 'hora' => '23:30'], []], ValidadorTurno::fechaYHoraDeUrgencia(['fecha' => '2026-11-28', 'hora' => '23:30'], '2026-11-30', '15:10'));
+        // Un domingo a la madrugada también: no mira el horario de atención.
+        $this->assertSame([], ValidadorTurno::fechaYHoraDeUrgencia(['fecha' => '2026-11-29', 'hora' => '03:00'], '2026-11-30', '15:10')[1]);
+        $this->assertSame(['fecha' => 'La fecha no puede ser futura'], ValidadorTurno::fechaYHoraDeUrgencia(['fecha' => '2026-12-01'], '2026-11-30', '15:10')[1]);
+        $this->assertSame(['hora' => 'La hora no puede ser posterior a ahora (15:10)'], ValidadorTurno::fechaYHoraDeUrgencia(['hora' => '15:11'], '2026-11-30', '15:10')[1]);
+        $this->assertSame(['hora' => 'La hora debe tener el formato HH:MM'], ValidadorTurno::fechaYHoraDeUrgencia(['hora' => '3pm'], '2026-11-30', '15:10')[1]);
     }
 }

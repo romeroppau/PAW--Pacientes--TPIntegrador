@@ -94,6 +94,12 @@ class ValidadorTurno
             $motivos[] = $limpio;
         }
 
+        // Una urgencia no se carga como turno: se atiende con POST /api/pacientes/urgencias (DECISIONES.md, 2).
+        if (in_array('URGENCIA', array_column($motivos, 'motivo'), true)) {
+            $errores['motivos'] = 'Una urgencia no se carga como turno: usá el botón «Urgencia» de la agenda';
+            return;
+        }
+
         $limpios['motivos'] = $motivos;
         $limpios['motivo'] = MotivosTurno::principal($motivos);
     }
@@ -126,6 +132,31 @@ class ValidadorTurno
         }
 
         return $errores;
+    }
+
+    // La fecha y la hora de una urgencia (DECISIONES.md, sección 2): opcionales (sin ellas, $hoy y $ahora) y
+    // nunca en el futuro; sí antes, para cargar una urgencia que se atendió y no se cargó. No mira el horario
+    // de atención ni los días que se atiende. Devuelve [['fecha', 'hora'], errores].
+    public static function fechaYHoraDeUrgencia(array $datos, string $hoy, string $ahora): array
+    {
+        $errores = [];
+        $fecha = $datos['fecha'] ?? '';
+        $hora = $datos['hora'] ?? '';
+        $fecha = $fecha === '' || $fecha === null ? $hoy : $fecha;
+        $hora = $hora === '' || $hora === null ? $ahora : $hora;
+
+        if (ValidadorFiltros::validarFecha($fecha) !== []) {
+            $errores['fecha'] = 'La fecha no es válida';
+        } elseif ($fecha > $hoy) {
+            $errores['fecha'] = 'La fecha no puede ser futura';
+        }
+        if (!is_string($hora) || !preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $hora)) {
+            $errores['hora'] = 'La hora debe tener el formato HH:MM';
+        } elseif ($fecha === $hoy && $hora > $ahora) {
+            $errores['hora'] = "La hora no puede ser posterior a ahora ($ahora)";
+        }
+
+        return [['fecha' => $fecha, 'hora' => $hora], $errores];
     }
 
     // Por qué el cliente no puede cancelar este turno desde la página, o null si puede. $turno: el detalle

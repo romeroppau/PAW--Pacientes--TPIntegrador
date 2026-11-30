@@ -227,6 +227,33 @@ class TurnoRepositorio
         return $duenio === false ? null : (int) $duenio;
     }
 
+    // ¿Es un cliente (el dueño de una mascota nueva en una urgencia)?
+    public function esCliente(int $usuarioId): bool
+    {
+        $sentencia = $this->db->prepare("SELECT 1 FROM usuario WHERE id = ? AND rol = 'CLIENTE'");
+        $sentencia->execute([$usuarioId]);
+
+        return $sentencia->fetchColumn() !== false;
+    }
+
+    // El turno de una urgencia (DECISIONES.md, sección 2): sin mirar el horario ni la superposición. Si la
+    // veterinaria ya tiene un turno que empieza en ese mismo minuto (la base no deja dos), se corre al
+    // minuto siguiente. Devuelve el id; la consulta la abre ConsultaRepositorio::iniciarAtencion.
+    public function crearUrgencia(int $mascotaId, int $veterinarioId, string $fecha, string $hora, array $precio): int
+    {
+        for ($intento = 0; ; $intento++) {
+            $resultado = $this->insertar(
+                ['mascota_id' => $mascotaId, 'fecha' => $fecha, 'hora' => $hora, 'motivo' => 'URGENCIA', 'motivos' => [['motivo' => 'URGENCIA']]],
+                $veterinarioId,
+                $precio
+            );
+            if (is_int($resultado) || $intento >= 30) {
+                return is_int($resultado) ? $resultado : throw new RuntimeException('No se pudo cargar la urgencia');
+            }
+            $hora = DuracionTurno::fin($hora, 1);
+        }
+    }
+
     // Los ids de las veterinarias (las que atienden turnos).
     public function veterinarias(): array
     {
