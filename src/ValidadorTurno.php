@@ -99,13 +99,17 @@ class ValidadorTurno
     }
 
     // Lo que se le pide además al cliente que saca su turno (DECISIONES.md, sección 1), sobre los datos ya
-    // validados por validarAlta: no elige el chequeo de adopción, y lo pide con 1 hora de anticipación como
+    // validados por validarAlta: no elige el chequeo de adopción ni una urgencia, y lo pide con 1 hora de anticipación como
     // mínimo y hasta 60 días adelante. $ahora: "HH:MM" de hoy. Devuelve los errores por campo.
     public static function reglasDelCliente(array $datos, string $hoy, string $ahora): array
     {
         $errores = [];
-        if (in_array('CHEQUEO_ADOPCION', array_column($datos['motivos'], 'motivo'), true)) {
+        $motivos = array_column($datos['motivos'], 'motivo');
+        if (in_array('CHEQUEO_ADOPCION', $motivos, true)) {
             $errores['motivos'] = 'El chequeo de adopción lo carga la veterinaria';
+        } elseif (in_array('URGENCIA', $motivos, true)) {
+            // Las urgencias se atienden sin turno: las carga la veterinaria desde Consultas.
+            $errores['motivos'] = 'Para una urgencia no se pide turno: llamá o escribí por WhatsApp a la veterinaria';
         }
 
         $ultimo = (new DateTimeImmutable($hoy))->modify('+' . self::DIAS_ADELANTE_CLIENTE . ' days');

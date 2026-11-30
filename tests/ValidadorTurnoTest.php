@@ -293,6 +293,11 @@ class ValidadorTurnoTest extends TestCase
             ['fecha' => 'Podés pedir turno hasta 60 días adelante (hasta el 29/01/2027)'],
             ValidadorTurno::reglasDelCliente($turno('2027-01-30', '10:00'), '2026-11-30', '15:00')
         );
+        // Una urgencia no se pide como turno.
+        $this->assertSame(
+            ['motivos' => 'Para una urgencia no se pide turno: llamá o escribí por WhatsApp a la veterinaria'],
+            ValidadorTurno::reglasDelCliente($turno('2026-12-02', '09:00', [['motivo' => 'URGENCIA']]), '2026-11-30', '15:00')
+        );
         // El chequeo de adopción lo carga la veterinaria.
         $this->assertSame(
             ['motivos' => 'El chequeo de adopción lo carga la veterinaria'],
