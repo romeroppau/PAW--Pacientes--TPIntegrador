@@ -166,20 +166,27 @@ class ValidadorTurnoTest extends TestCase
 
     public function testElHorarioSaleDeLaConfiguracion(): void
     {
+        $lunesASabado = ['dias' => [1, 2, 3, 4, 5, 6]];
         Configuracion::reiniciar(['hora_apertura' => '09:30', 'hora_cierre' => '18:00']);
         $franja = ['apertura' => '09:30', 'cierre' => '18:00'];
-        $this->assertSame([...$franja, 'franjas' => [$franja]], HorarioAtencion::actual());
+        $this->assertSame($lunesASabado + [...$franja, 'franjas' => [$franja]], HorarioAtencion::actual());
 
-        // Sin nada guardado, el de siempre.
+        // Sin nada guardado, el de siempre (de lunes a sábado).
         Configuracion::reiniciar([]);
-        $this->assertSame(ValidadorTurno::horarioPorDefecto(), HorarioAtencion::actual());
+        $this->assertSame($lunesASabado + ValidadorTurno::horarioPorDefecto(), HorarioAtencion::actual());
         $this->assertSame(['apertura' => '08:00', 'cierre' => '20:00'], HorarioAtencion::actual()['franjas'][0]);
 
         // Un valor que no es una hora, o un cierre antes de la apertura: el de siempre.
         Configuracion::reiniciar(['hora_apertura' => 'temprano']);
         $this->assertSame('08:00', HorarioAtencion::actual()['apertura']);
         Configuracion::reiniciar(['hora_apertura' => '21:00']);
-        $this->assertSame(ValidadorTurno::horarioPorDefecto(), HorarioAtencion::actual());
+        $this->assertSame($lunesASabado + ValidadorTurno::horarioPorDefecto(), HorarioAtencion::actual());
+
+        // Los días que se atiende (devolución del 29/11); algo que no son días: de lunes a sábado.
+        Configuracion::reiniciar(['dias_atencion' => '1,3,5']);
+        $this->assertSame([1, 3, 5], HorarioAtencion::actual()['dias']);
+        Configuracion::reiniciar(['dias_atencion' => 'lunes']);
+        $this->assertSame([1, 2, 3, 4, 5, 6], HorarioAtencion::actual()['dias']);
 
         Configuracion::reiniciar();
     }
@@ -237,5 +244,30 @@ class ValidadorTurnoTest extends TestCase
         [, $errores] = ValidadorTurno::validarReprogramacion(['fecha' => self::HOY, 'hora' => '03:15'], self::HOY, HorarioAtencion::actual());
         $this->assertArrayNotHasKey('hora', $errores);
         Configuracion::reiniciar();
+    }
+
+    // Configuración → Días que se atiende (devolución del 29/11): los otros días no se dan turnos.
+    public function testUnDiaQueNoSeAtiendeNoSeDaTurno(): void
+    {
+        $horario = ValidadorTurno::horarioPorDefecto() + ['dias' => [1, 2, 3, 4, 5, 6]];
+        // 2026-12-06 es domingo; 2026-12-07, lunes.
+        [, $errores] = ValidadorTurno::validarAlta(['mascota_id' => 101, 'fecha' => '2026-12-06', 'hora' => '10:00', 'motivo' => 'CONSULTA'], '2026-12-01', $horario);
+        $this->assertSame(['fecha' => 'Ese día no se atiende: los turnos son de lunes a sábado'], $errores);
+
+        [, $errores] = ValidadorTurno::validarAlta(['mascota_id' => 101, 'fecha' => '2026-12-07', 'hora' => '10:00', 'motivo' => 'CONSULTA'], '2026-12-01', $horario);
+        $this->assertSame([], $errores);
+
+        [, $errores] = ValidadorTurno::validarReprogramacion(['fecha' => '2026-12-06', 'hora' => '10:00'], '2026-12-01', $horario);
+        $this->assertSame(['fecha'], array_keys($errores));
+    }
+
+    public function testElTextoDeLosDias(): void
+    {
+        $this->assertSame('de lunes a sábado', ValidadorTurno::textoDias([1, 2, 3, 4, 5, 6]));
+        $this->assertSame('de lunes a viernes', ValidadorTurno::textoDias([5, 4, 3, 2, 1]));
+        $this->assertSame('los lunes, miércoles y viernes', ValidadorTurno::textoDias([1, 3, 5]));
+        $this->assertSame('los sábados y domingos', ValidadorTurno::textoDias([6, 7]));
+        $this->assertSame('los martes', ValidadorTurno::textoDias([2]));
+        $this->assertSame('todos los días', ValidadorTurno::textoDias([1, 2, 3, 4, 5, 6, 7]));
     }
 }

@@ -110,6 +110,24 @@ class ValidadorTurno
         return [...$franja, 'franjas' => [$franja]];
     }
 
+    // [1, 2, 3, 4, 5] → "de lunes a viernes"; [1, 3, 5] → "los lunes, miércoles y viernes".
+    public static function textoDias(array $dias): string
+    {
+        $nombres = [1 => 'lunes', 2 => 'martes', 3 => 'miércoles', 4 => 'jueves', 5 => 'viernes', 6 => 'sábados', 7 => 'domingos'];
+        sort($dias);
+        if (count($dias) === 7) {
+            return 'todos los días';
+        }
+        if (count($dias) > 2 && end($dias) - $dias[0] === count($dias) - 1) {
+            $hasta = [6 => 'sábado', 7 => 'domingo'][end($dias)] ?? $nombres[end($dias)];
+            return "de {$nombres[$dias[0]]} a $hasta";
+        }
+        $lista = array_map(fn (int $d): string => $nombres[$d], $dias);
+        $ultimo = array_pop($lista);
+
+        return 'los ' . ($lista === [] ? $ultimo : implode(', ', $lista) . ' y ' . $ultimo);
+    }
+
     // "de 09:00 a 13:00 y de 16:00 a 19:00"
     public static function textoHorario(array $franjas): string
     {
@@ -126,6 +144,9 @@ class ValidadorTurno
             $errores['fecha'] = 'La fecha no puede ser anterior a hoy';
         } elseif ($fecha > (new DateTimeImmutable($hoy))->modify('+' . self::ANIOS_HACIA_ADELANTE . ' year')->format('Y-m-d')) {
             $errores['fecha'] = 'La fecha no puede ser de más de un año adelante';
+        } elseif (isset($horario['dias']) && !in_array((int) (new DateTimeImmutable($fecha))->format('N'), $horario['dias'], true)) {
+            // Un día que no se atiende (Configuración → Días que se atiende).
+            $errores['fecha'] = 'Ese día no se atiende: los turnos son ' . self::textoDias($horario['dias']);
         } else {
             $limpios['fecha'] = $fecha;
         }

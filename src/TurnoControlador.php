@@ -82,6 +82,7 @@ class TurnoControlador
         $hasta = min($ultimo, (new DateTimeImmutable($desde))->modify('+' . ($dias - 1) . ' days')->format('Y-m-d'));
         $minutos = DuracionTurno::minutos($motivos);
         $franjas = self::franjas();
+        $diasDeAtencion = HorarioAtencion::actual()['dias'];
         $repositorio = self::repositorio();
         $ocupados = $repositorio->ocupados($desde, $hasta);
         $veterinarias = $repositorio->veterinarias();
@@ -94,6 +95,10 @@ class TurnoControlador
         $resultado = [];
         $precios = [];
         for ($fecha = $desde; $fecha <= $hasta; $fecha = (new DateTimeImmutable($fecha))->modify('+1 day')->format('Y-m-d')) {
+            // Un día que no se atiende no aparece (Configuración → Días que se atiende).
+            if (!in_array((int) (new DateTimeImmutable($fecha))->format('N'), $diasDeAtencion, true)) {
+                continue;
+            }
             $libres = [];
             foreach ($veterinarias as $vet) {
                 foreach (DuracionTurno::horariosLibres($franjas, $ocupados[$vet][$fecha] ?? [], $minutos, $fecha === $hoy ? $primeraHoy : null) as $hora) {
