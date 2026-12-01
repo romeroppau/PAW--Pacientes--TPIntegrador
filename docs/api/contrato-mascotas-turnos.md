@@ -11,7 +11,9 @@ horarios disponibles según la duración de los motivos, los días que se atiend
 - Sin sesión: 401. Con una sesión de otro rol: 403.
 - **Rescatistas (Entrega 5):** usan las rutas de mascotas igual que un cliente, para los animales que
   tienen a cargo mientras están en adopción (listar, ver, foto, alta, edición y baja; solo las suyas).
-  Los turnos, el historial y el calendario siguen siendo de la veterinaria y del cliente: el
+  **Turnos (29/11):** piden, ven y cancelan los turnos de esos animales igual que un cliente (mismas
+  rutas y mismas reglas; ver "El cliente pide su turno"), y leen su calendario sanitario para elegir las
+  vacunas. El historial clínico y editar el calendario siguen siendo de la veterinaria y del cliente: el
   rescatista recibe 403. Al completar la adopción, la mascota pasa al adoptante con su ficha
   (`POST /internal/mascotas/{id}/transferir`, al final de este documento).
 - POST, PUT y DELETE exigen el token CSRF: sin él, 403.
@@ -48,23 +50,23 @@ horarios disponibles según la duración de los motivos, los días que se atiend
 `precio` (Entrega 5): lo que guardó el turno al sacarse (ver "Precio del turno y franjas promocionadas"): el precio base, el descuento de su franja (o `null`) y el valor final de la consulta. `null` en los turnos de antes de la migración 020.
 
 ## Agenda y turnos del cliente
-`GET /api/pacientes/turnos` — Veterinario o cliente.
+`GET /api/pacientes/turnos` — Veterinario, cliente o rescatista (29/11).
 
 **Veterinario:** la agenda de un día, ordenada por hora. Parámetro opcional `fecha` (por defecto, hoy).
 - 200: `{"fecha": "2026-11-05", "turnos": [ ... ]}`, con los turnos en todos los estados.
 - 400: `fecha` no es una fecha válida.
 
-**Cliente:** los turnos de sus mascotas desde hace 30 días en adelante, ordenados por fecha y hora
+**Cliente o rescatista:** los turnos de sus mascotas (la rescatista, de las que tiene a cargo) desde hace 30 días en adelante, ordenados por fecha y hora
 (hasta 100). Ignora `fecha`.
 - 200: `{"turnos": [ ... ]}`
 
 ## Cancelar un turno
-`POST /api/pacientes/turnos/{id}/cancelar` — Veterinario o cliente (29/11). Sin cuerpo.
+`POST /api/pacientes/turnos/{id}/cancelar` — Veterinario, cliente o rescatista (29/11). Sin cuerpo.
 - 200: `{"turno": { ... }}` con el estado `CANCELADO`.
 - 404: el turno no existe (o, para el cliente, no es de una mascota suya).
 - 409: el turno no está `PROGRAMADO`.
 
-**El cliente** cancela solo los turnos de sus mascotas, y además:
+**El cliente o la rescatista** cancela solo los turnos de sus mascotas, y además:
 - hasta `horas_cancelar_turno` horas antes (Configuración, por defecto 3; de 0 a 72). Más tarde, 409:
   `"Falta menos de 3 horas para el turno: para cancelarlo, avisale a la veterinaria por WhatsApp"` (con 0
   horas: `"El turno ya empezó: avisale a la veterinaria por WhatsApp"`);
@@ -122,9 +124,9 @@ vacunas son dos motivos de vacunación: cuentan dos veces). Lo calcula `src/Dura
   (`GET_LOCK`): dos pedidos al mismo tiempo no cargan dos turnos que se pisan.
 
 ## Horarios disponibles (29/11)
-`GET /api/pacientes/turnos/disponibles?desde=2026-12-03&dias=7&motivos=VACUNACION,CONTROL` — Cliente o
-veterinario. Los horarios donde entra un turno con esos motivos.
-- `desde`: el primer día (por defecto, hoy). De hoy hasta 60 días adelante para el cliente, un año para la
+`GET /api/pacientes/turnos/disponibles?desde=2026-12-03&dias=7&motivos=VACUNACION,CONTROL` — Cliente,
+rescatista o veterinario. Los horarios donde entra un turno con esos motivos.
+- `desde`: el primer día (por defecto, hoy). De hoy hasta 60 días adelante para el cliente y la rescatista, un año para la
   veterinaria.
 - `dias`: cuántos días mirar, de 1 a 31 (por defecto 7). La pantalla del cliente pide `dias=1` para el día
   que eligió en el calendario, y de a 7 para «Ver los turnos más próximos».
@@ -145,8 +147,9 @@ cliente). Los días que no se atiende y los días sin lugar no aparecen.
 - 400: `desde`, `dias` o `motivos` inválidos (un error por campo).
 
 ## Cargar un turno (etapa 3)
-`POST /api/pacientes/turnos` — Veterinario o cliente (29/11). La veterinaria carga los turnos desde la
-agenda (el veterinario del turno es el de la sesión); el cliente los pide desde «Pedir turno» (ver
+`POST /api/pacientes/turnos` — Veterinario, cliente o rescatista (29/11). La veterinaria carga los turnos
+desde la agenda (el veterinario del turno es el de la sesión); el cliente y la rescatista los piden desde
+«Pedir turno» (ver
 "El cliente pide su turno", más abajo).
 
 Cuerpo (migración 026, **varios motivos**):
@@ -189,7 +192,7 @@ El mensaje de los 409 viene también en `campos.plan_sanitario_id`; los errores 
   13:20 (este dura 35 minutos)"`.
 
 ### El cliente pide su turno (29/11)
-Mismo cuerpo y mismas reglas, y además:
+Vale igual para la **rescatista**, con los animales que tiene a cargo. Mismo cuerpo y mismas reglas, y además:
 - Solo para sus mascotas: la de otro da 404, igual que si no existiera.
 - Ni chequeo de adopción (400 en `motivos`, `"El chequeo de adopción lo carga la veterinaria"`) ni urgencia.
 - De **1 hora** a **60 días** adelante (400 en `hora`: `"Pedí el turno con al menos 1 hora de anticipación:
