@@ -5,6 +5,9 @@
 class TurnoControlador
 {
     private const TURNO_NO_ENCONTRADO = 'Turno no encontrado';
+    // Los que piden, ven y cancelan los turnos de sus animales desde la página: el cliente y la rescatista
+    // (los animales que tiene a cargo), con las mismas reglas (devolución del 29/11; DECISIONES.md, sección 1).
+    private const DUENIOS = ['CLIENTE', 'RESCATISTA'];
     private const DIAS_HACIA_ATRAS_CLIENTE = 30;
 
     // GET /api/pacientes/horario — público (sin sesión). El horario de atención que configuró la
@@ -17,14 +20,15 @@ class TurnoControlador
     }
 
     // GET /api/pacientes/turnos
-    // Veterinario: la agenda de un día (?fecha=, por defecto hoy). Cliente: los turnos de sus mascotas.
+    // Veterinario: la agenda de un día (?fecha=, por defecto hoy). Cliente o rescatista: los turnos de sus
+    // mascotas (las que tiene a cargo).
     public static function listar(): void
     {
-        // Se exige sesión de veterinario o cliente, pero no CSRF porque es GET.
-        $sesion = Auth::requerirRol(['VETERINARIO', 'CLIENTE']);
+        // Se exige sesión, pero no CSRF porque es GET.
+        $sesion = Auth::requerirRol(['VETERINARIO', ...self::DUENIOS]);
         $repositorio = self::repositorio();
 
-        if ($sesion['rol'] === 'CLIENTE') {
+        if (in_array($sesion['rol'], self::DUENIOS, true)) {
             $desde = date('Y-m-d', strtotime('-' . self::DIAS_HACIA_ATRAS_CLIENTE . ' days'));
             Response::json(['turnos' => $repositorio->delCliente((int) $sesion['id'], $desde)]);
             return;
@@ -49,10 +53,10 @@ class TurnoControlador
     // desde=siguiente (null cuando ya no hay más días).
     public static function disponibles(): void
     {
-        $sesion = Auth::requerirRol(['CLIENTE', 'VETERINARIO']);
+        $sesion = Auth::requerirRol([...self::DUENIOS, 'VETERINARIO']);
         $consulta = Request::query();
         $hoy = date('Y-m-d');
-        $esCliente = $sesion['rol'] === 'CLIENTE';
+        $esCliente = in_array($sesion['rol'], self::DUENIOS, true);   // con las reglas del cliente
         $ultimo = (new DateTimeImmutable($hoy))->modify($esCliente ? '+' . ValidadorTurno::DIAS_ADELANTE_CLIENTE . ' days' : '+1 year')->format('Y-m-d');
 
         $errores = [];
@@ -138,7 +142,7 @@ class TurnoControlador
     // de adopción (DECISIONES.md, sección 1). El turno de otro cliente le da 404.
     public static function cancelar(array $parametros): void
     {
-        $sesion = Auth::requerirRol(['VETERINARIO', 'CLIENTE']);
+        $sesion = Auth::requerirRol(['VETERINARIO', ...self::DUENIOS]);
         if ($sesion['rol'] === 'VETERINARIO') {
             self::cambiarEstado($parametros, 'CANCELADO', null);
             return;
@@ -183,14 +187,15 @@ class TurnoControlador
         self::cambiarEstado($parametros, 'AUSENTE', date('Y-m-d'));
     }
 
-    // POST /api/pacientes/turnos — el veterinario carga un turno (se coordinan por WhatsApp).
-    // El veterinario del turno es el de la sesión, nunca uno que venga en el cuerpo.
+    // POST /api/pacientes/turnos — la veterinaria carga un turno desde la agenda, o el cliente pide el suyo
+    // desde «Pedir turno» (devolución del 29/11). El veterinario nunca viene en el cuerpo: es el de la sesión
+    // o, para el cliente, la primera veterinaria con ese horario libre.
     public static function crear(): void
     {
-        // La veterinaria (desde la agenda) o el cliente (desde «Pedir turno», devolución del 29/11).
-        $sesion = Auth::requerirRol(['VETERINARIO', 'CLIENTE']);
+        // La veterinaria (desde la agenda) o el cliente o la rescatista (desde «Pedir turno», devolución del 29/11).
+        $sesion = Auth::requerirRol(['VETERINARIO', ...self::DUENIOS]);
         Auth::verificarCsrf($sesion);
-        $esCliente = $sesion['rol'] === 'CLIENTE';
+        $esCliente = in_array($sesion['rol'], self::DUENIOS, true);   // con las reglas del cliente
 
         [$datos, $errores] = ValidadorTurno::validarAlta(Request::json(), date('Y-m-d'), HorarioAtencion::actual(), date('H:i'));
         if ($errores === [] && $esCliente) {

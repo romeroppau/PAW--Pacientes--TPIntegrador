@@ -39,7 +39,7 @@ Todas sus rutas empiezan con `/api/pacientes/`.
 
 ### Turnos
 
-Los turnos se coordinan por **WhatsApp** y los carga la veterinaria en la agenda.
+El cliente pide su turno desde la página (**Turnos → Pedir turno**), con los horarios libres según la duración de los motivos, y lo cancela hasta unas horas antes. La veterinaria carga, reprograma y cancela turnos desde la agenda, y atiende las urgencias sin turno (devolución del 29/11; ver DECISIONES.md del Gateway, secciones 1 y 2).
 
 | Endpoint | Qué hace |
 | --- | --- |
@@ -175,4 +175,17 @@ Para tener datos de prueba (cuentas, mascotas, turnos de hoy, insumos y una cons
 ## No incluido
 
 - **Huellitas** (programa de puntos): la factura tiene la columna `huellitas_usadas`, pero no se usa.
-- **Pedido de turnos desde la web:** los turnos se siguen coordinando por WhatsApp y los carga la veterinaria.
+
+## Uso de inteligencia artificial
+
+Usamos **Claude Code** (de Anthropic), con el modelo **Claude Opus 5.5**, como asistente de programación.
+
+**Para qué la usamos:** para escribir y revisar código, pruebas (PHPUnit, la integración del Gateway y Playwright) y documentación (contratos de la API, README y DECISIONES.md).
+
+**Qué decidimos nosotros:** qué hace el sistema y cómo tiene que funcionar. Las reglas quedaron escritas en [DECISIONES.md](https://github.com/romeroppau/PAW--ApiGateway--TPIntegrador/blob/main/DECISIONES.md).
+
+**Cómo lo revisamos:** nada entró a `dev` sin las pruebas unitarias, la integración completa del Gateway y las pruebas de Playwright en verde en GitHub Actions. Además, probamos las pantallas a mano antes de mergear.
+
+**Cómo se ve en el historial:** cada commit hecho con ayuda de la IA termina con la línea `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Para listarlos: `git log --grep="Co-Authored-By: Claude"`.
+
+**En este repo** la usamos desde el 23/11/2026, en los turnos (horario en una o dos franjas, varios motivos por turno, duración y superposición, el turno que pide el cliente y las urgencias), el calendario sanitario y los contratos de la API.

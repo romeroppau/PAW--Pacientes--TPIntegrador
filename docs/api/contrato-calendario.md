@@ -43,7 +43,7 @@ fecha en que le toca y la fecha en que se aplicó.
 Una mascota tiene las **vacunas al día** si no tiene ninguna vacuna `VENCIDO` (las desparasitaciones no cuentan).
 
 ## Ver el calendario
-`GET /api/pacientes/mascotas/{id}/calendario-sanitario` — Cliente (solo sus mascotas) o Veterinario (cualquiera).
+`GET /api/pacientes/mascotas/{id}/calendario-sanitario` — Cliente o rescatista (solo sus mascotas; la rescatista, las que tiene a cargo, para elegir las vacunas al pedir turno, 29/11) o Veterinario (cualquiera). Editarlo es solo de la veterinaria.
 - 200:
 
 ```json
