@@ -39,13 +39,15 @@ Todas sus rutas empiezan con `/api/pacientes/`.
 
 ### Turnos
 
-Los turnos se coordinan por **WhatsApp** y los carga la veterinaria en la agenda.
+El cliente pide su turno desde la página (**Turnos → Pedir turno**), con los horarios libres según la duración de los motivos, y lo cancela hasta unas horas antes. La veterinaria carga, reprograma y cancela turnos desde la agenda, y atiende las urgencias sin turno (devolución del 29/11; ver DECISIONES.md del Gateway, secciones 1 y 2).
 
 | Endpoint | Qué hace |
 | --- | --- |
 | `GET /api/pacientes/turnos` | La agenda del día para la veterinaria; los turnos de sus mascotas para el cliente (próximos y anteriores, con filtros) |
-| `POST /api/pacientes/turnos` | Cargar un turno. Un veterinario no puede tener dos turnos a la misma hora; un turno cancelado libera su horario |
-| `POST …/turnos/{id}/reprogramar`, `…/cancelar`, `…/ausente` | Reprogramar, cancelar o marcar ausente (solo si ya llegó su día) |
+| `GET /api/pacientes/turnos/disponibles` | Los horarios libres para unos motivos: el turno dura la suma de sus motivos, entra antes del cierre y no pisa otro (29/11) |
+| `POST /api/pacientes/turnos` | Cargar un turno: la veterinaria desde la agenda o el cliente desde «Pedir turno» (29/11). Dos turnos no se superponen; un turno cancelado libera su horario |
+| `POST …/turnos/{id}/reprogramar`, `…/cancelar`, `…/ausente` | Reprogramar, cancelar o marcar ausente (solo si ya llegó su día). El cliente cancela los suyos hasta unas horas antes (29/11) |
+| `POST /api/pacientes/urgencias` | Urgencia sin turno: crea el turno ya en atención y su consulta; puede dar de alta la mascota (29/11) |
 | `GET /api/pacientes/horario` | El horario de atención que configuró la veterinaria |
 
 Motivos: `CONSULTA`, `VACUNACION` y `CHEQUEO_ADOPCION` (el turno de chequeo obligatorio de una adopción, que el adoptante ve en sus turnos).
@@ -173,4 +175,17 @@ Para tener datos de prueba (cuentas, mascotas, turnos de hoy, insumos y una cons
 ## No incluido
 
 - **Huellitas** (programa de puntos): la factura tiene la columna `huellitas_usadas`, pero no se usa.
-- **Pedido de turnos desde la web:** los turnos se siguen coordinando por WhatsApp y los carga la veterinaria.
+
+## Uso de inteligencia artificial
+
+Usamos **Claude Code** (de Anthropic), con el modelo **Claude Opus 5.5**, como asistente de programación.
+
+**Para qué la usamos:** para escribir y revisar código, pruebas (PHPUnit, la integración del Gateway y Playwright) y documentación (contratos de la API, README y DECISIONES.md).
+
+**Qué decidimos nosotros:** qué hace el sistema y cómo tiene que funcionar. Las reglas quedaron escritas en [DECISIONES.md](https://github.com/romeroppau/PAW--ApiGateway--TPIntegrador/blob/main/DECISIONES.md).
+
+**Cómo lo revisamos:** nada entró a `dev` sin las pruebas unitarias, la integración completa del Gateway y las pruebas de Playwright en verde en GitHub Actions. Además, probamos las pantallas a mano antes de mergear.
+
+**Cómo se ve en el historial:** cada commit hecho con ayuda de la IA termina con la línea `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Para listarlos: `git log --grep="Co-Authored-By: Claude"`.
+
+**En este repo** la usamos desde el 23/11/2026, en los turnos (horario en una o dos franjas, varios motivos por turno, duración y superposición, el turno que pide el cliente y las urgencias), el calendario sanitario y los contratos de la API.

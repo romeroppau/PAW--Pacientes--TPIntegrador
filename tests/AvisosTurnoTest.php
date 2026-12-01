@@ -105,4 +105,29 @@ class AvisosTurnoTest extends TestCase
         $avisos = AvisosTurno::asignado($this->turno(['motivo' => 'CASTRACION']));
         $this->assertStringStartsWith('Tenés turno de castración para Michi', $avisos[0]['mensaje']);
     }
+
+    // Devolución del 29/11: si el cliente pide o cancela su turno, a la veterinaria le llega por la campana.
+    public function testALaVeterinariaLeLlegaElTurnoQuePidioOCanceloElCliente(): void
+    {
+        $turno = $this->turno([
+            'veterinario' => ['id' => 101, 'nombre' => 'Dra. Laura Martínez'],
+            'motivos' => [
+                ['motivo' => 'VACUNACION', 'evento_sanitario' => ['id' => 9, 'nombre' => 'Antirrábica', 'aplicacion' => 'ANTIRRABICA']],
+                ['motivo' => 'CONTROL', 'evento_sanitario' => null],
+            ],
+        ]);
+
+        $pedido = AvisosTurno::pedidoPorCliente($turno);
+        $this->assertCount(1, $pedido);
+        $this->assertSame(101, $pedido[0]['usuario_id']);
+        $this->assertSame('WEB', $pedido[0]['canal']);
+        $this->assertSame('turno-57-pedido-por-cliente-web', $pedido[0]['id_operacion']);
+        $this->assertSame('Sofía Benítez pidió turno para Michi el jueves 26/11 a las 10:30: vacunación (Antirrábica) y control.', $pedido[0]['mensaje']);
+
+        $cancelado = AvisosTurno::canceladoPorCliente($turno);
+        $this->assertSame([101], array_column($cancelado, 'usuario_id'));
+        $this->assertSame(['WEB'], array_column($cancelado, 'canal'));
+        $this->assertSame('turno-57-cancelado-por-cliente-web', $cancelado[0]['id_operacion']);
+        $this->assertSame('Sofía Benítez canceló el turno de Michi del jueves 26/11 a las 10:30: vacunación (Antirrábica) y control. El horario quedó libre.', $cancelado[0]['mensaje']);
+    }
 }

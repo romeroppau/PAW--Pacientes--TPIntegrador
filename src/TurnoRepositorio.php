@@ -64,11 +64,17 @@ class TurnoRepositorio
         return $fila === false ? null : ['adoptante_id' => (int) $fila['adoptante_id'], 'adoptante' => $fila['adoptante']];
     }
 
+    // Por qué no se pudo cargar o reprogramar el último turno ('superpuesto' o 'cierre'): el texto para
+    // la veterinaria o el cliente.
+    public ?string $conflicto = null;
+
     // Carga un turno PROGRAMADO. $datos viene de ValidadorTurno; $precio, de PrecioTurno::paraTurno
-    // (el precio base y el descuento de su franja, que el turno guarda: migración 020).
-    // Devuelve el id nuevo, 'mascota_inexistente' (no existe o está dada de baja) u 'ocupado'
-    // (el veterinario ya tiene un turno a esa hora; los cancelados no cuentan).
-    public function crear(array $datos, int $veterinarioId, array $precio): int|string
+    // (el precio base y el descuento de su franja, que el turno guarda: migración 020); $franjas, del
+    // horario de atención (HorarioAtencion::actual()).
+    // Devuelve el id nuevo, 'mascota_inexistente' (no existe o está dada de baja), 'ocupado' (el
+    // veterinario ya tiene un turno a esa misma hora), 'superpuesto' (pisa otro turno por su duración) o
+    // 'cierre' (termina después del cierre de su franja). Los cancelados no cuentan (DECISIONES.md, 1).
+    public function crear(array $datos, int $veterinarioId, array $precio, array $franjas = []): int|string
     {
         $activa = $this->db->prepare('SELECT 1 FROM mascota WHERE id = ? AND activo = 1');
         $activa->execute([$datos['mascota_id']]);
@@ -77,7 +83,23 @@ class TurnoRepositorio
             return 'mascota_inexistente';
         }
 
-        // El turno y sus motivos (migración 026) en una transacción: o se guardan todos, o ninguno.
+        $motivos = array_column($datos['motivos'] ?? [['motivo' => $datos['motivo']]], 'motivo');
+
+        // Revisar el lugar y guardar van juntos bajo el bloqueo de la veterinaria: dos pedidos al mismo
+        // tiempo no cargan dos turnos que se pisan.
+        return $this->conBloqueo($veterinarioId, function () use ($datos, $veterinarioId, $precio, $franjas, $motivos): int|string {
+            $lugar = $this->revisarLugar($veterinarioId, $datos['fecha'], $datos['hora'], DuracionTurno::minutos($motivos), $franjas, null);
+            if ($lugar !== null) {
+                return $lugar;
+            }
+
+            return $this->insertar($datos, $veterinarioId, $precio);
+        });
+    }
+
+    // El INSERT del turno y sus motivos (migración 026) en una transacción: o se guardan todos, o ninguno.
+    private function insertar(array $datos, int $veterinarioId, array $precio): int|string
+    {
         $this->db->beginTransaction();
         try {
             $this->db->prepare(
@@ -110,7 +132,26 @@ class TurnoRepositorio
     // como sacarlo de nuevo: PrecioTurno::paraTurno). Devuelve 'ok', 'inexistente', 'no_programado'
     // u 'ocupado' (el veterinario ya tiene otro turno a esa hora; los cancelados no cuentan).
     // Igual que cambiarEstado, el UPDATE comprueba el estado en la misma sentencia.
-    public function reprogramar(int $id, string $fecha, string $hora, array $precio): string
+    // También 'superpuesto' o 'cierre', como crear(): el turno conserva sus motivos y su duración.
+    public function reprogramar(int $id, string $fecha, string $hora, array $precio, array $franjas = []): string
+    {
+        $turno = $this->filaTurno($id);
+        if ($turno === null) {
+            return 'inexistente';
+        }
+        if ($turno['estado'] !== 'PROGRAMADO') {
+            return 'no_programado';
+        }
+
+        return $this->conBloqueo((int) $turno['veterinario_id'], function () use ($id, $fecha, $hora, $precio, $franjas, $turno): string {
+            $motivos = array_column(MotivosTurno::deTurnos($this->db, [$id => $turno['motivo']])[$id], 'motivo');
+            $lugar = $this->revisarLugar((int) $turno['veterinario_id'], $fecha, $hora, DuracionTurno::minutos($motivos), $franjas, $id);
+
+            return $lugar ?? $this->actualizarFechaYHora($id, $fecha, $hora, $precio);
+        });
+    }
+
+    private function actualizarFechaYHora(int $id, string $fecha, string $hora, array $precio): string
     {
         try {
             $sentencia = $this->db->prepare(
@@ -172,6 +213,137 @@ class TurnoRepositorio
         }
 
         return $actual === 'PROGRAMADO' ? 'futuro' : 'no_programado';
+    }
+
+    // ---------- Duración y superposición (DECISIONES.md, sección 1) ----------
+
+    // El id del dueño de una mascota activa, o null si no existe o está dada de baja.
+    public function duenioDeMascota(int $mascotaId): ?int
+    {
+        $sentencia = $this->db->prepare('SELECT duenio_id FROM mascota WHERE id = ? AND activo = 1');
+        $sentencia->execute([$mascotaId]);
+        $duenio = $sentencia->fetchColumn();
+
+        return $duenio === false ? null : (int) $duenio;
+    }
+
+    // ¿Es un cliente (el dueño de una mascota nueva en una urgencia)?
+    public function esCliente(int $usuarioId): bool
+    {
+        $sentencia = $this->db->prepare("SELECT 1 FROM usuario WHERE id = ? AND rol = 'CLIENTE'");
+        $sentencia->execute([$usuarioId]);
+
+        return $sentencia->fetchColumn() !== false;
+    }
+
+    // El turno de una urgencia (DECISIONES.md, sección 2): sin mirar el horario ni la superposición. Si la
+    // veterinaria ya tiene un turno que empieza en ese mismo minuto (la base no deja dos), se corre al
+    // minuto siguiente. Devuelve el id; la consulta la abre ConsultaRepositorio::iniciarAtencion.
+    public function crearUrgencia(int $mascotaId, int $veterinarioId, string $fecha, string $hora, array $precio): int
+    {
+        for ($intento = 0; ; $intento++) {
+            $resultado = $this->insertar(
+                ['mascota_id' => $mascotaId, 'fecha' => $fecha, 'hora' => $hora, 'motivo' => 'URGENCIA', 'motivos' => [['motivo' => 'URGENCIA']]],
+                $veterinarioId,
+                $precio
+            );
+            if (is_int($resultado) || $intento >= 30) {
+                return is_int($resultado) ? $resultado : throw new RuntimeException('No se pudo cargar la urgencia');
+            }
+            $hora = DuracionTurno::fin($hora, 1);
+        }
+    }
+
+    // Los ids de las veterinarias (las que atienden turnos).
+    public function veterinarias(): array
+    {
+        return array_map('intval', $this->db->query("SELECT id FROM usuario WHERE rol = 'VETERINARIO' ORDER BY id")->fetchAll(PDO::FETCH_COLUMN));
+    }
+
+    // Lo que ocupa cada turno (no cancelado) entre dos fechas, por veterinaria y por día:
+    // [veterinarioId][fecha] => [['hora' => '13:00', 'minutos' => 20], ...]. Para los horarios libres.
+    public function ocupados(string $desde, string $hasta): array
+    {
+        $sentencia = $this->db->prepare(
+            "SELECT id, veterinario_id, fecha, TIME_FORMAT(hora, '%H:%i') AS hora, motivo FROM turno
+             WHERE fecha BETWEEN ? AND ? AND estado <> 'CANCELADO'"
+        );
+        $sentencia->execute([$desde, $hasta]);
+        $filas = $sentencia->fetchAll();
+        $motivos = MotivosTurno::deTurnos($this->db, array_column($filas, 'motivo', 'id'));
+        $duraciones = DuracionTurno::porMotivo();
+
+        $ocupados = [];
+        foreach ($filas as $f) {
+            $ocupados[(int) $f['veterinario_id']][$f['fecha']][] = [
+                'hora' => $f['hora'],
+                'minutos' => DuracionTurno::minutos(array_column($motivos[(int) $f['id']], 'motivo'), $duraciones),
+            ];
+        }
+
+        return $ocupados;
+    }
+
+    // null si el turno entra, o el código del problema con su texto en $this->conflicto.
+    private function revisarLugar(int $veterinarioId, string $fecha, string $hora, int $minutos, array $franjas, ?int $excepto): ?string
+    {
+        $this->conflicto = DuracionTurno::errorDeCierre($hora, $minutos, $franjas);
+        if ($this->conflicto !== null) {
+            return 'cierre';
+        }
+
+        $sentencia = $this->db->prepare(
+            "SELECT id, TIME_FORMAT(hora, '%H:%i') AS hora, motivo FROM turno
+             WHERE veterinario_id = ? AND fecha = ? AND estado <> 'CANCELADO' AND id <> ?
+             ORDER BY hora"
+        );
+        $sentencia->execute([$veterinarioId, $fecha, $excepto ?? 0]);
+        $otros = $sentencia->fetchAll();
+        $motivos = MotivosTurno::deTurnos($this->db, array_column($otros, 'motivo', 'id'));
+        $duraciones = DuracionTurno::porMotivo();
+
+        foreach ($otros as $otro) {
+            $suyos = DuracionTurno::minutos(array_column($motivos[(int) $otro['id']], 'motivo'), $duraciones);
+            if (!DuracionTurno::seSuperponen($hora, $minutos, $otro['hora'], $suyos)) {
+                continue;
+            }
+            if ($otro['hora'] === $hora) {
+                $this->conflicto = null;
+                return 'ocupado';
+            }
+            $this->conflicto = "Se superpone con otro turno, de {$otro['hora']} a " . DuracionTurno::fin($otro['hora'], $suyos)
+                . " (este dura $minutos minutos)";
+            return 'superpuesto';
+        }
+
+        return null;
+    }
+
+    // Corre $accion con el bloqueo de los turnos de esa veterinaria (GET_LOCK de MySQL, por conexión: se
+    // suelta siempre al terminar). Si no se consigue en 10 segundos, la excepción llega como error 500.
+    private function conBloqueo(int $veterinarioId, callable $accion): mixed
+    {
+        $nombre = 'huellavet-turnos-' . $veterinarioId;
+        $bloqueo = $this->db->prepare('SELECT GET_LOCK(?, 10)');
+        $bloqueo->execute([$nombre]);
+        if ((int) $bloqueo->fetchColumn() !== 1) {
+            throw new RuntimeException("No se pudo bloquear la agenda de la veterinaria $veterinarioId");
+        }
+
+        try {
+            return $accion();
+        } finally {
+            $this->db->prepare('SELECT RELEASE_LOCK(?)')->execute([$nombre]);
+        }
+    }
+
+    private function filaTurno(int $id): ?array
+    {
+        $sentencia = $this->db->prepare('SELECT veterinario_id, motivo, estado FROM turno WHERE id = ?');
+        $sentencia->execute([$id]);
+        $fila = $sentencia->fetch();
+
+        return $fila === false ? null : $fila;
     }
 
     // ---------- Ayudas ----------

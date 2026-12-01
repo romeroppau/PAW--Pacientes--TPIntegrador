@@ -18,3 +18,6 @@ $router->post('/api/pacientes/consultas/{id}/factura/pago', [ConsultaControlador
 $router->get('/api/pacientes/mascotas/{id}/historial', [ConsultaControlador::class, 'historial']);
 // Pacientes atendidos (la veterinaria, "Historial clínico"): las mascotas con consultas, de a 20.
 $router->get('/api/pacientes/atendidos', [ConsultaControlador::class, 'atendidos']);
+
+// Urgencias (devolución del 29/11): un turno de motivo URGENCIA ya en atención y su consulta.
+$router->post('/api/pacientes/urgencias', [UrgenciaControlador::class, 'crear']);

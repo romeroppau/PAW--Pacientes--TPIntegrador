@@ -12,18 +12,20 @@ class CalendarioControlador
     private const CON_TURNO = 'Tiene un turno programado para darla: cancelalo primero';
 
     // GET /api/pacientes/mascotas/{id}/calendario-sanitario
-    // El cliente solo ve sus mascotas; si pide la de otro recibe 404, igual que si no existiera.
+    // El cliente solo ve sus mascotas; si pide la de otro recibe 404, igual que si no existiera. La
+    // rescatista lo lee (no lo edita) para los animales que tiene a cargo: lo usa «Pedir turno» para las
+    // vacunas (devolución del 29/11).
     public static function ver(array $parametros): void
     {
-        // Se exige sesión de cliente o veterinario, pero no CSRF porque es GET.
-        $sesion = Auth::requerirRol(['CLIENTE', 'VETERINARIO']);
+        // Se exige sesión, pero no CSRF porque es GET.
+        $sesion = Auth::requerirRol(['CLIENTE', 'RESCATISTA', 'VETERINARIO']);
 
         $db = Database::conectar();
         $hoy = date('Y-m-d');
         $id = ParametroRuta::entero($parametros, 'id');
         $mascota = $id === null ? null : (new MascotaRepositorio($db))->detalle($id, $hoy);
 
-        if ($mascota === null || ($sesion['rol'] === 'CLIENTE' && $mascota['duenio']['id'] !== (int) $sesion['id'])) {
+        if ($mascota === null || ($sesion['rol'] !== 'VETERINARIO' && $mascota['duenio']['id'] !== (int) $sesion['id'])) {
             Response::error(self::MASCOTA_NO_ENCONTRADA, 404);
             return;
         }
