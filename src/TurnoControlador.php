@@ -183,8 +183,9 @@ class TurnoControlador
         self::cambiarEstado($parametros, 'AUSENTE', date('Y-m-d'));
     }
 
-    // POST /api/pacientes/turnos — el veterinario carga un turno (se coordinan por WhatsApp).
-    // El veterinario del turno es el de la sesión, nunca uno que venga en el cuerpo.
+    // POST /api/pacientes/turnos — la veterinaria carga un turno desde la agenda, o el cliente pide el suyo
+    // desde «Pedir turno» (devolución del 29/11). El veterinario nunca viene en el cuerpo: es el de la sesión
+    // o, para el cliente, la primera veterinaria con ese horario libre.
     public static function crear(): void
     {
         // La veterinaria (desde la agenda) o el cliente (desde «Pedir turno», devolución del 29/11).
